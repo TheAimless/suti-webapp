@@ -442,10 +442,18 @@ export function AttendanceCalendar({
                   </button>
                   <button
                     type="button"
+                    onClick={() => onOpenImport({ classId: sess.classId, sessionDate: selectedDate })}
+                    className="p-1.5 text-slate-500 hover:text-[var(--brand-secondary)] hover:bg-[#FFF3E6] rounded-md transition-colors cursor-pointer"
+                    title={t.actions.submitScores}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => onLogSession({ classId: sess.classId, sessionDate: selectedDate })}
                     className="px-2 py-1 text-xs font-medium btn-brand-soft rounded-md transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    + {t.calendar.logThisClass}
+                    {t.calendar.logThisClass}
                   </button>
                 </div>
               </div>

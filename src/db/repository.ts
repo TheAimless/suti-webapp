@@ -1,4 +1,4 @@
-import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   assignments,
@@ -1089,6 +1089,273 @@ export async function createAttendanceRecordsBulk(
       throw error;
     }
     console.error('Failed to bulk import attendance records:', error);
+    throw new Error(DB_ERROR_MSG, { cause: error });
+  }
+}
+
+function isBillableAttendance(status: string): boolean {
+  return status === 'present' || status === 'unexcused';
+}
+
+export async function upsertSessionAttendance(
+  input: {
+    classId: number;
+    sessionDate: string;
+    entries: Array<{
+      studentId: number;
+      attendanceStatus: string;
+      hwSubmitted: boolean;
+      notes?: string | null;
+    }>;
+  },
+  recordedBy: number,
+  scopedBranchId: number | null,
+) {
+  try {
+    // Deduplicate entries by studentId (last entry wins)
+    const entryByStudent = new Map<number, (typeof input.entries)[number]>();
+    for (const entry of input.entries) {
+      entryByStudent.set(entry.studentId, entry);
+    }
+    const dedupedEntries = Array.from(entryByStudent.values());
+    const studentIds = dedupedEntries.map((e) => e.studentId);
+
+    const [foundClasses, foundStudents] = await Promise.all([
+      db.select().from(classes).where(eq(classes.id, input.classId)).limit(1),
+      db.select().from(students).where(inArray(students.id, studentIds)),
+    ]);
+
+    const cls = foundClasses[0];
+    if (!cls) {
+      const err = new Error('Selected class does not exist.');
+      (err as Error & { statusCode?: number }).statusCode = 400;
+      throw err;
+    }
+    if (scopedBranchId !== null && cls.branchId !== scopedBranchId) {
+      const err = new Error('Forbidden: Cannot submit attendance for another branch.');
+      (err as Error & { statusCode?: number }).statusCode = 403;
+      throw err;
+    }
+
+    const studentMap = new Map(foundStudents.map((s) => [s.id, s]));
+    for (const entry of dedupedEntries) {
+      const stu = studentMap.get(entry.studentId);
+      if (!stu) {
+        const err = new Error('One or more selected students do not exist.');
+        (err as Error & { statusCode?: number }).statusCode = 400;
+        throw err;
+      }
+      if (scopedBranchId !== null && stu.branchId !== scopedBranchId) {
+        const err = new Error('Forbidden: Cannot submit attendance for a student in another branch.');
+        (err as Error & { statusCode?: number }).statusCode = 403;
+        throw err;
+      }
+    }
+
+    const saved = await db.transaction(async (tx) => {
+      const existingRows = await tx
+        .select()
+        .from(attendanceHomework)
+        .where(
+          and(
+            eq(attendanceHomework.classId, input.classId),
+            eq(attendanceHomework.sessionDate, input.sessionDate),
+            inArray(attendanceHomework.studentId, studentIds),
+          ),
+        );
+
+      const existingByStudent = new Map<number, typeof attendanceHomework.$inferSelect>();
+      for (const row of existingRows) {
+        const prev = existingByStudent.get(row.studentId);
+        if (!prev || row.id > prev.id) {
+          existingByStudent.set(row.studentId, row);
+        }
+      }
+
+      const results: (typeof attendanceHomework.$inferSelect)[] = [];
+
+      for (const entry of dedupedEntries) {
+        const existing = existingByStudent.get(entry.studentId);
+        const cleanNotes = entry.notes?.trim().slice(0, 500) || null;
+
+        if (existing) {
+          const wasBillable = isBillableAttendance(existing.attendanceStatus);
+          const nowBillable = isBillableAttendance(entry.attendanceStatus);
+          const delta = (wasBillable ? 1 : 0) - (nowBillable ? 1 : 0);
+
+          const updated = await tx
+            .update(attendanceHomework)
+            .set({
+              attendanceStatus: entry.attendanceStatus,
+              hwSubmitted: Boolean(entry.hwSubmitted),
+              notes: cleanNotes !== null ? cleanNotes : existing.notes,
+              recordedBy,
+            })
+            .where(eq(attendanceHomework.id, existing.id))
+            .returning();
+
+          if (delta !== 0) {
+            await tx
+              .update(students)
+              .set({
+                sessionsRemaining: sql`GREATEST(${students.sessionsRemaining} + ${delta}, 0)`,
+              })
+              .where(eq(students.id, entry.studentId));
+          }
+          results.push(updated[0]);
+        } else {
+          const inserted = await tx
+            .insert(attendanceHomework)
+            .values({
+              studentId: entry.studentId,
+              classId: input.classId,
+              sessionDate: input.sessionDate,
+              attendanceStatus: entry.attendanceStatus,
+              hwSubmitted: Boolean(entry.hwSubmitted),
+              hwScore: null,
+              testScore: null,
+              notes: cleanNotes,
+              recordedBy,
+            })
+            .returning();
+
+          if (isBillableAttendance(entry.attendanceStatus)) {
+            await tx
+              .update(students)
+              .set({
+                sessionsRemaining: sql`GREATEST(${students.sessionsRemaining} - 1, 0)`,
+              })
+              .where(eq(students.id, entry.studentId));
+          }
+          results.push(inserted[0]);
+        }
+      }
+
+      return results;
+    });
+
+    return saved;
+  } catch (error) {
+    if (error instanceof Error && 'statusCode' in error) {
+      throw error;
+    }
+    console.error('Failed to upsert session attendance:', error);
+    throw new Error(DB_ERROR_MSG, { cause: error });
+  }
+}
+
+export async function importScoresBulk(
+  items: Array<{
+    studentId: number;
+    classId: number;
+    sessionDate: string;
+    hwScore: number | null;
+    testScore: number | null;
+    notes?: string | null;
+  }>,
+  recordedBy: number,
+  scopedBranchId: number | null,
+) {
+  try {
+    const uniqueStudentIds = Array.from(new Set(items.map((i) => i.studentId)));
+    const uniqueClassIds = Array.from(new Set(items.map((i) => i.classId)));
+    const uniqueDates = Array.from(new Set(items.map((i) => i.sessionDate)));
+
+    const [foundStudents, foundClasses] = await Promise.all([
+      db.select().from(students).where(inArray(students.id, uniqueStudentIds)),
+      db.select().from(classes).where(inArray(classes.id, uniqueClassIds)),
+    ]);
+
+    const studentMap = new Map(foundStudents.map((s) => [s.id, s]));
+    const classMap = new Map(foundClasses.map((c) => [c.id, c]));
+
+    for (const item of items) {
+      const stu = studentMap.get(item.studentId);
+      const cls = classMap.get(item.classId);
+      if (!stu || !cls) {
+        const err = new Error('One or more student or class references do not exist.');
+        (err as Error & { statusCode?: number }).statusCode = 400;
+        throw err;
+      }
+      if (scopedBranchId !== null) {
+        if (stu.branchId !== scopedBranchId || cls.branchId !== scopedBranchId) {
+          const err = new Error('Forbidden: Cannot import scores for another branch.');
+          (err as Error & { statusCode?: number }).statusCode = 403;
+          throw err;
+        }
+      }
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const existingRows = await tx
+        .select()
+        .from(attendanceHomework)
+        .where(
+          and(
+            inArray(attendanceHomework.studentId, uniqueStudentIds),
+            inArray(attendanceHomework.classId, uniqueClassIds),
+            inArray(attendanceHomework.sessionDate, uniqueDates),
+          ),
+        );
+
+      const existingMap = new Map<string, typeof attendanceHomework.$inferSelect>();
+      for (const row of existingRows) {
+        const key = `${row.studentId}:${row.classId}:${row.sessionDate}`;
+        const prev = existingMap.get(key);
+        if (!prev || row.id > prev.id) {
+          existingMap.set(key, row);
+        }
+      }
+
+      let updatedCount = 0;
+      let createdCount = 0;
+
+      for (const item of items) {
+        const key = `${item.studentId}:${item.classId}:${item.sessionDate}`;
+        const existing = existingMap.get(key);
+        const cleanNotes = item.notes?.trim().slice(0, 500) || null;
+
+        if (existing) {
+          const updated = await tx
+            .update(attendanceHomework)
+            .set({
+              hwScore: item.hwScore !== null ? item.hwScore : existing.hwScore,
+              testScore: item.testScore !== null ? item.testScore : existing.testScore,
+              notes: cleanNotes !== null ? cleanNotes : existing.notes,
+            })
+            .where(eq(attendanceHomework.id, existing.id))
+            .returning();
+          existingMap.set(key, updated[0]);
+          updatedCount += 1;
+        } else {
+          const inserted = await tx
+            .insert(attendanceHomework)
+            .values({
+              studentId: item.studentId,
+              classId: item.classId,
+              sessionDate: item.sessionDate,
+              attendanceStatus: 'present',
+              hwSubmitted: item.hwScore === null ? true : item.hwScore > 0,
+              hwScore: item.hwScore,
+              testScore: item.testScore,
+              notes: cleanNotes,
+              recordedBy,
+            })
+            .returning();
+          existingMap.set(key, inserted[0]);
+          createdCount += 1;
+        }
+      }
+
+      return { updatedCount, createdCount, totalCount: updatedCount + createdCount };
+    });
+
+    return result;
+  } catch (error) {
+    if (error instanceof Error && 'statusCode' in error) {
+      throw error;
+    }
+    console.error('Failed to import scores:', error);
     throw new Error(DB_ERROR_MSG, { cause: error });
   }
 }

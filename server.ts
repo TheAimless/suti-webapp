@@ -21,9 +21,11 @@ import {
   getAssignmentById,
   getBootstrapData,
   getOrCreateUser,
+  importScoresBulk,
   updateStudent,
   updateTimesheet,
   updateTuitionPaymentStatus,
+  upsertSessionAttendance,
 } from './src/db/repository.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -486,6 +488,165 @@ async function startServer() {
       }
       console.error('POST /api/attendance/import failed:', error);
       res.status(500).json({ error: 'Unable to import attendance records.' });
+    }
+  });
+
+  // Class Session Roll Call (auto-checked attendance upsert, separate from score submission)
+  app.post('/api/attendance/session', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const currentUser = await resolveCurrentUser(req);
+      const { classId, sessionDate, entries } = req.body ?? {};
+      const validClassId = parsePositiveInt(classId);
+      if (!validClassId || !isValidIsoDate(sessionDate)) {
+        res.status(400).json({ error: 'Valid class and session date (YYYY-MM-DD) are required.' });
+        return;
+      }
+      if (!Array.isArray(entries) || entries.length === 0) {
+        res.status(400).json({ error: 'At least one student attendance entry is required.' });
+        return;
+      }
+      if (entries.length > 200) {
+        res.status(400).json({ error: 'Session roll call exceeds maximum limit of 200 students.' });
+        return;
+      }
+
+      const validatedEntries: Array<{
+        studentId: number;
+        attendanceStatus: string;
+        hwSubmitted: boolean;
+        notes: string | null;
+      }> = [];
+
+      for (let i = 0; i < entries.length; i++) {
+        const row = entries[i] ?? {};
+        const validStudentId = parsePositiveInt(row.studentId);
+        if (!validStudentId) {
+          res.status(400).json({ error: `Entry ${i + 1}: Valid student ID is required.` });
+          return;
+        }
+        if (typeof row.attendanceStatus !== 'string' || !VALID_ATTENDANCE_STATUS.has(row.attendanceStatus)) {
+          res.status(400).json({ error: `Entry ${i + 1}: Invalid attendance status.` });
+          return;
+        }
+        const notes =
+          typeof row.notes === 'string' && row.notes.trim()
+            ? row.notes.trim().slice(0, 500)
+            : null;
+        validatedEntries.push({
+          studentId: validStudentId,
+          attendanceStatus: row.attendanceStatus,
+          hwSubmitted: Boolean(row.hwSubmitted),
+          notes,
+        });
+      }
+
+      const scopedBranchId =
+        currentUser.role === 'branch_manager' && currentUser.branchId
+          ? currentUser.branchId
+          : null;
+
+      const saved = await upsertSessionAttendance(
+        {
+          classId: validClassId,
+          sessionDate: sessionDate.trim(),
+          entries: validatedEntries,
+        },
+        currentUser.id,
+        scopedBranchId,
+      );
+      res.status(201).json({ savedCount: saved.length, records: saved });
+    } catch (error) {
+      const statusCode =
+        error instanceof Error && 'statusCode' in error
+          ? Number((error as Error & { statusCode?: number }).statusCode)
+          : 500;
+      if (statusCode === 400 || statusCode === 403) {
+        res.status(statusCode).json({ error: error instanceof Error ? error.message : 'Invalid session attendance data.' });
+        return;
+      }
+      console.error('POST /api/attendance/session failed:', error);
+      res.status(500).json({ error: 'Unable to save class attendance.' });
+    }
+  });
+
+  // Dedicated Score Submission Import (HW & Test scores via Excel/CSV)
+  app.post('/api/scores/import', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const currentUser = await resolveCurrentUser(req);
+      const { records } = req.body ?? {};
+      if (!Array.isArray(records) || records.length === 0) {
+        res.status(400).json({ error: 'At least one score row is required for import.' });
+        return;
+      }
+      if (records.length > 500) {
+        res.status(400).json({ error: 'Score import batch exceeds maximum limit of 500 rows.' });
+        return;
+      }
+
+      const validated: Array<{
+        studentId: number;
+        classId: number;
+        sessionDate: string;
+        hwScore: number | null;
+        testScore: number | null;
+        notes: string | null;
+      }> = [];
+
+      for (let i = 0; i < records.length; i++) {
+        const row = records[i] ?? {};
+        const validStudentId = parsePositiveInt(row.studentId);
+        const validClassId = parsePositiveInt(row.classId);
+        if (!validStudentId || !validClassId) {
+          res.status(400).json({ error: `Row ${i + 1}: Valid student and class are required.` });
+          return;
+        }
+        if (!isValidIsoDate(row.sessionDate)) {
+          res.status(400).json({ error: `Row ${i + 1}: Invalid session date (expected YYYY-MM-DD).` });
+          return;
+        }
+        const hwScoreParsed = parseOptionalScore(row.hwScore);
+        const testScoreParsed = parseOptionalScore(row.testScore);
+        if (!hwScoreParsed.ok || !testScoreParsed.ok) {
+          res.status(400).json({ error: `Row ${i + 1}: Scores must be numbers between 0 and 10.` });
+          return;
+        }
+        if (hwScoreParsed.value === null && testScoreParsed.value === null) {
+          res.status(400).json({ error: `Row ${i + 1}: Provide at least a HW score or a test score.` });
+          return;
+        }
+        const notes =
+          typeof row.notes === 'string' && row.notes.trim()
+            ? row.notes.trim().slice(0, 500)
+            : null;
+
+        validated.push({
+          studentId: validStudentId,
+          classId: validClassId,
+          sessionDate: row.sessionDate.trim(),
+          hwScore: hwScoreParsed.value,
+          testScore: testScoreParsed.value,
+          notes,
+        });
+      }
+
+      const scopedBranchId =
+        currentUser.role === 'branch_manager' && currentUser.branchId
+          ? currentUser.branchId
+          : null;
+
+      const summary = await importScoresBulk(validated, currentUser.id, scopedBranchId);
+      res.status(201).json(summary);
+    } catch (error) {
+      const statusCode =
+        error instanceof Error && 'statusCode' in error
+          ? Number((error as Error & { statusCode?: number }).statusCode)
+          : 500;
+      if (statusCode === 400 || statusCode === 403) {
+        res.status(statusCode).json({ error: error instanceof Error ? error.message : 'Invalid score import data.' });
+        return;
+      }
+      console.error('POST /api/scores/import failed:', error);
+      res.status(500).json({ error: 'Unable to import scores.' });
     }
   });
 

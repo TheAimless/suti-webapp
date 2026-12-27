@@ -7,41 +7,43 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { ClassItem, Language, Student } from '../types.ts';
+import type { AttendanceRecord, ClassItem, Language, Student } from '../types.ts';
 import type { Translations } from '../i18n.ts';
 import { getTodayIso, parseScheduleWeekdays } from '../lib/dateUtils.ts';
 import {
-  downloadAttendanceCsvTemplate,
-  downloadAttendanceXlsxTemplate,
-  parseAttendanceFile,
-  type AttendanceImportPayloadItem,
-  type ParsedAttendanceImportRow,
+  downloadScoreCsvTemplate,
+  downloadScoreXlsxTemplate,
+  parseScoreFile,
+  type ParsedScoreImportRow,
+  type ScoreImportPayloadItem,
 } from '../lib/attendanceSpreadsheet.ts';
 import { DatePickerInput } from './DatePickerInput.tsx';
 
-interface AttendanceImportModalProps {
+interface ScoreImportModalProps {
   students: Student[];
   classes: ClassItem[];
+  existingAttendance: AttendanceRecord[];
   lang: Language;
   t: Translations;
   initialClassId?: number;
   initialSessionDate?: string;
   onClose: () => void;
   onTemplateDownloaded: () => void;
-  onImport: (records: AttendanceImportPayloadItem[]) => Promise<void>;
+  onImportScores: (records: ScoreImportPayloadItem[]) => Promise<void>;
 }
 
 export function AttendanceImportModal({
   students,
   classes,
+  existingAttendance,
   lang,
   t,
   initialClassId,
   initialSessionDate,
   onClose,
   onTemplateDownloaded,
-  onImport,
-}: AttendanceImportModalProps) {
+  onImportScores,
+}: ScoreImportModalProps) {
   const [templateClassId, setTemplateClassId] = useState<string>(
     initialClassId ? String(initialClassId) : '',
   );
@@ -50,7 +52,7 @@ export function AttendanceImportModal({
   );
   const [fileName, setFileName] = useState<string>('');
   const [parseError, setParseError] = useState<string | null>(null);
-  const [parsedRows, setParsedRows] = useState<ParsedAttendanceImportRow[]>([]);
+  const [parsedRows, setParsedRows] = useState<ParsedScoreImportRow[]>([]);
   const [importing, setImporting] = useState(false);
 
   const selectedClass = useMemo(
@@ -61,6 +63,15 @@ export function AttendanceImportModal({
     () => parseScheduleWeekdays(selectedClass?.scheduleInfo),
     [selectedClass],
   );
+  const loggedDatesForClass = useMemo(() => {
+    const set = new Set<string>();
+    for (const rec of existingAttendance) {
+      if (!templateClassId || String(rec.classId) === templateClassId) {
+        set.add(rec.sessionDate);
+      }
+    }
+    return set;
+  }, [existingAttendance, templateClassId]);
 
   const validRows = useMemo(
     () => parsedRows.filter((r) => r.errors.length === 0 && r.studentId && r.classId),
@@ -72,9 +83,10 @@ export function AttendanceImportModal({
   );
 
   const handleDownloadXlsx = async () => {
-    await downloadAttendanceXlsxTemplate({
+    await downloadScoreXlsxTemplate({
       students,
       classes,
+      existingAttendance,
       classId: templateClassId ? Number(templateClassId) : null,
       sessionDate: templateDate || getTodayIso(),
       lang,
@@ -83,9 +95,10 @@ export function AttendanceImportModal({
   };
 
   const handleDownloadCsv = () => {
-    downloadAttendanceCsvTemplate({
+    downloadScoreCsvTemplate({
       students,
       classes,
+      existingAttendance,
       classId: templateClassId ? Number(templateClassId) : null,
       sessionDate: templateDate || getTodayIso(),
     });
@@ -98,10 +111,10 @@ export function AttendanceImportModal({
     setParseError(null);
     setParsedRows([]);
     try {
-      const rows = await parseAttendanceFile(file, students, classes, lang);
+      const rows = await parseScoreFile(file, students, classes, existingAttendance, lang);
       setParsedRows(rows);
     } catch (err) {
-      setParseError(err instanceof Error ? err.message : 'Unable to parse file.');
+      setParseError(err instanceof Error ? err.message : 'Unable to parse score file.');
     }
   };
 
@@ -109,17 +122,15 @@ export function AttendanceImportModal({
     if (validRows.length === 0) return;
     setImporting(true);
     try {
-      const payload: AttendanceImportPayloadItem[] = validRows.map((r) => ({
+      const payload: ScoreImportPayloadItem[] = validRows.map((r) => ({
         studentId: r.studentId!,
         classId: r.classId!,
         sessionDate: r.sessionDate,
-        attendanceStatus: r.attendanceStatus,
-        hwSubmitted: r.hwSubmitted,
         hwScore: r.hwScore,
         testScore: r.testScore,
         notes: r.notes,
       }));
-      await onImport(payload);
+      await onImportScores(payload);
       onClose();
     } finally {
       setImporting(false);
@@ -149,7 +160,7 @@ export function AttendanceImportModal({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-6">
-          {/* Step 1: Download Pre-Filled Template */}
+          {/* Step 1: Download Score Template */}
           <div className="space-y-3">
             <div>
               <h4 className="text-sm font-semibold text-slate-900">{t.importModal.step1Title}</h4>
@@ -183,6 +194,7 @@ export function AttendanceImportModal({
                   onChange={setTemplateDate}
                   lang={lang}
                   todayLabel={t.actions.today}
+                  highlightedDates={loggedDatesForClass}
                   scheduledWeekdays={scheduledWeekdays}
                 />
               </div>
@@ -210,7 +222,7 @@ export function AttendanceImportModal({
 
           <hr className="border-slate-200" />
 
-          {/* Step 2: Upload & Preview */}
+          {/* Step 2: Upload & Preview Scores */}
           <div className="space-y-3">
             <div>
               <h4 className="text-sm font-semibold text-slate-900">{t.importModal.step2Title}</h4>
@@ -275,9 +287,9 @@ export function AttendanceImportModal({
                           <th className="py-2 px-3">{t.tables.studentName}</th>
                           <th className="py-2 px-3">{t.tables.classCode}</th>
                           <th className="py-2 px-3">{t.tables.sessionDate}</th>
-                          <th className="py-2 px-3">{t.tables.attendance}</th>
-                          <th className="py-2 px-3">{t.tables.hwSubmitted}</th>
-                          <th className="py-2 px-3 text-right">{t.tables.scores}</th>
+                          <th className="py-2 px-3 text-right">{t.modals.hwScore}</th>
+                          <th className="py-2 px-3 text-right">{t.modals.testScore}</th>
+                          <th className="py-2 px-3">{t.tables.notes}</th>
                           <th className="py-2 px-3">{t.importModal.statusCol}</th>
                         </tr>
                       </thead>
@@ -304,31 +316,14 @@ export function AttendanceImportModal({
                               <td className="py-2 px-3 font-mono-num text-slate-700 whitespace-nowrap">
                                 {row.sessionDate || '—'}
                               </td>
-                              <td className="py-2 px-3 whitespace-nowrap">
-                                <span
-                                  className={
-                                    row.attendanceStatus === 'present'
-                                      ? 'text-emerald-700 font-medium'
-                                      : row.attendanceStatus === 'excused'
-                                        ? 'text-amber-700 font-medium'
-                                        : 'text-red-600 font-medium'
-                                  }
-                                >
-                                  {t.attendanceStatuses[row.attendanceStatus]}
-                                </span>
+                              <td className="py-2 px-3 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                                {row.hwScore !== null ? row.hwScore : '—'}
                               </td>
-                              <td className="py-2 px-3 whitespace-nowrap">
-                                <span
-                                  className={
-                                    row.hwSubmitted ? 'text-emerald-700' : 'text-red-600 font-medium'
-                                  }
-                                >
-                                  {row.hwSubmitted ? t.modals.hwYes : t.modals.hwNo}
-                                </span>
-                              </td>
-                              <td className="py-2 px-3 text-right font-mono-num text-slate-700 whitespace-nowrap">
-                                {row.hwScore !== null ? row.hwScore : '—'} /{' '}
+                              <td className="py-2 px-3 text-right font-mono-num font-semibold text-brand whitespace-nowrap">
                                 {row.testScore !== null ? row.testScore : '—'}
+                              </td>
+                              <td className="py-2 px-3 text-slate-500 max-w-[140px] truncate">
+                                {row.notes || '—'}
                               </td>
                               <td className="py-2 px-3">
                                 {hasErr ? (
@@ -338,7 +333,9 @@ export function AttendanceImportModal({
                                 ) : (
                                   <span className="inline-flex items-center gap-1 text-emerald-700 font-medium whitespace-nowrap">
                                     <CheckCircle2 className="w-3.5 h-3.5" />
-                                    {t.importModal.readyLabel}
+                                    {row.matchesExistingSession
+                                      ? t.importModal.mergeExisting
+                                      : t.importModal.createNew}
                                   </span>
                                 )}
                               </td>

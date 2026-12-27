@@ -25,18 +25,18 @@ import {
 import { auth, authFetch, logOut, signInWithGoogle } from './lib/firebase.ts';
 import { createInitialGuestData, recomputeGuestAlerts } from './lib/guestMockData.ts';
 import {
-  downloadAttendanceXlsxTemplate,
+  downloadScoreXlsxTemplate,
   sanitizeCsvCell,
-  type AttendanceImportPayloadItem,
+  type ScoreImportPayloadItem,
 } from './lib/attendanceSpreadsheet.ts';
 import { formatVnd, translations } from './i18n.ts';
 import { ChartsPanel } from './components/ChartsPanel.tsx';
 import { AssignmentsView } from './components/AssignmentsView.tsx';
 import { AttendanceCalendar } from './components/AttendanceCalendar.tsx';
 import { AttendanceImportModal } from './components/AttendanceImportModal.tsx';
+import { SessionRollCallModal, type SessionRollCallEntry } from './components/SessionRollCallModal.tsx';
 import { DatePickerInput } from './components/DatePickerInput.tsx';
 import {
-  AttendanceModal,
   ClassModal,
   StudentModal,
   TimesheetModal,
@@ -616,92 +616,79 @@ export default function App() {
     }
   };
 
-  const handleCreateAttendance = async (payload: Record<string, unknown>) => {
-    if (isGuest) {
-      setData((prev) => {
-        if (!prev) return prev;
-        const studentId = Number(payload.studentId);
-        const status = (payload.attendanceStatus as 'present' | 'excused' | 'unexcused') || 'present';
-        const nextRec = {
-          id: Math.max(0, ...prev.attendance.map((a) => a.id)) + 1,
-          studentId,
-          classId: Number(payload.classId),
-          sessionDate: String(payload.sessionDate),
-          attendanceStatus: status,
-          hwSubmitted: Boolean(payload.hwSubmitted),
-          hwScore: payload.hwScore !== null && payload.hwScore !== undefined ? Number(payload.hwScore) : null,
-          testScore: payload.testScore !== null && payload.testScore !== undefined ? Number(payload.testScore) : null,
-          notes: payload.notes ? String(payload.notes) : null,
-          recordedBy: 1,
-        };
-        const nextAttendance = [nextRec, ...prev.attendance];
-        const nextStudents =
-          status === 'present' || status === 'unexcused'
-            ? prev.students.map((s) =>
-                s.id === studentId ? { ...s, sessionsRemaining: Math.max(0, s.sessionsRemaining - 1) } : s,
-              )
-            : prev.students;
-        return {
-          ...prev,
-          students: nextStudents,
-          attendance: nextAttendance,
-          homeworkAlerts: recomputeGuestAlerts(nextStudents, prev.classes, prev.branches, nextAttendance),
-        };
-      });
-      pushToast(t.toasts.attendanceSaved);
-      return;
-    }
-
-    try {
-      const res = await authFetch('/api/attendance', { method: 'POST', body: JSON.stringify(payload) });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Failed to save attendance');
-      }
-      await fetchBootstrap();
-      pushToast(t.toasts.attendanceSaved);
-    } catch (error) {
-      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
-      throw error;
-    }
-  };
-
-  const handleImportAttendance = async (records: AttendanceImportPayloadItem[]) => {
-    if (records.length === 0) return;
+  const handleSubmitSessionRollCall = async (payload: {
+    classId: number;
+    sessionDate: string;
+    entries: SessionRollCallEntry[];
+  }) => {
+    if (payload.entries.length === 0) return;
 
     if (isGuest) {
       setData((prev) => {
         if (!prev) return prev;
         let nextId = Math.max(0, ...prev.attendance.map((a) => a.id));
-        const newRecords = records.map((item) => {
-          nextId += 1;
-          return {
-            id: nextId,
-            studentId: item.studentId,
-            classId: item.classId,
-            sessionDate: item.sessionDate,
-            attendanceStatus: item.attendanceStatus,
-            hwSubmitted: item.hwSubmitted,
-            hwScore: item.hwScore,
-            testScore: item.testScore,
-            notes: item.notes || null,
-            recordedBy: 1,
-          };
-        });
+        const nextAttendance = [...prev.attendance];
+        const sessionDeltaByStudent = new Map<number, number>();
 
-        const deductMap = new Map<number, number>();
-        for (const item of records) {
-          if (item.attendanceStatus === 'present' || item.attendanceStatus === 'unexcused') {
-            deductMap.set(item.studentId, (deductMap.get(item.studentId) ?? 0) + 1);
+        const isBillable = (status: 'present' | 'excused' | 'unexcused') =>
+          status === 'present' || status === 'unexcused';
+
+        for (const entry of payload.entries) {
+          const existingIdx = nextAttendance.findIndex(
+            (rec) =>
+              rec.studentId === entry.studentId &&
+              rec.classId === payload.classId &&
+              rec.sessionDate === payload.sessionDate,
+          );
+
+          if (existingIdx >= 0) {
+            const existing = nextAttendance[existingIdx];
+            const prevBillable = isBillable(existing.attendanceStatus) ? 1 : 0;
+            const nextBillable = isBillable(entry.attendanceStatus) ? 1 : 0;
+            const delta = prevBillable - nextBillable;
+            if (delta !== 0) {
+              sessionDeltaByStudent.set(
+                entry.studentId,
+                (sessionDeltaByStudent.get(entry.studentId) ?? 0) + delta,
+              );
+            }
+            nextAttendance[existingIdx] = {
+              ...existing,
+              attendanceStatus: entry.attendanceStatus,
+              hwSubmitted: entry.hwSubmitted,
+              notes: entry.notes.trim() || null,
+            };
+          } else {
+            nextId += 1;
+            if (isBillable(entry.attendanceStatus)) {
+              sessionDeltaByStudent.set(
+                entry.studentId,
+                (sessionDeltaByStudent.get(entry.studentId) ?? 0) - 1,
+              );
+            }
+            nextAttendance.unshift({
+              id: nextId,
+              studentId: entry.studentId,
+              classId: payload.classId,
+              sessionDate: payload.sessionDate,
+              attendanceStatus: entry.attendanceStatus,
+              hwSubmitted: entry.hwSubmitted,
+              hwScore: null,
+              testScore: null,
+              notes: entry.notes.trim() || null,
+              recordedBy: 1,
+            });
           }
         }
 
         const nextStudents = prev.students.map((s) => {
-          const deduct = deductMap.get(s.id) ?? 0;
-          return deduct > 0 ? { ...s, sessionsRemaining: Math.max(0, s.sessionsRemaining - deduct) } : s;
+          const delta = sessionDeltaByStudent.get(s.id) ?? 0;
+          return delta !== 0
+            ? { ...s, sessionsRemaining: Math.max(0, s.sessionsRemaining + delta) }
+            : s;
         });
 
-        const nextAttendance = [...newRecords, ...prev.attendance].sort((a, b) => {
+        nextAttendance.sort((a, b) => {
           if (a.sessionDate !== b.sessionDate) return b.sessionDate.localeCompare(a.sessionDate);
           return b.id - a.id;
         });
@@ -713,22 +700,97 @@ export default function App() {
           homeworkAlerts: recomputeGuestAlerts(nextStudents, prev.classes, prev.branches, nextAttendance),
         };
       });
-      pushToast(`${t.toasts.attendanceImported} (${records.length})`);
+      pushToast(`${t.toasts.attendanceImported} (${payload.entries.length})`);
       return;
     }
 
     try {
-      const res = await authFetch('/api/attendance/import', {
+      const res = await authFetch('/api/attendance/session', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to save class attendance');
+      }
+      const result = await res.json();
+      await fetchBootstrap();
+      pushToast(`${t.toasts.attendanceImported} (${result.savedCount ?? payload.entries.length})`);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+      throw error;
+    }
+  };
+
+  const handleImportScores = async (records: ScoreImportPayloadItem[]) => {
+    if (records.length === 0) return;
+
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        let nextId = Math.max(0, ...prev.attendance.map((a) => a.id));
+        const nextAttendance = [...prev.attendance];
+
+        for (const item of records) {
+          const existingIdx = nextAttendance.findIndex(
+            (rec) =>
+              rec.studentId === item.studentId &&
+              rec.classId === item.classId &&
+              rec.sessionDate === item.sessionDate,
+          );
+
+          if (existingIdx >= 0) {
+            const existing = nextAttendance[existingIdx];
+            nextAttendance[existingIdx] = {
+              ...existing,
+              hwScore: item.hwScore !== null ? item.hwScore : existing.hwScore,
+              testScore: item.testScore !== null ? item.testScore : existing.testScore,
+              notes: item.notes.trim() ? item.notes.trim() : existing.notes,
+            };
+          } else {
+            nextId += 1;
+            nextAttendance.unshift({
+              id: nextId,
+              studentId: item.studentId,
+              classId: item.classId,
+              sessionDate: item.sessionDate,
+              attendanceStatus: 'present',
+              hwSubmitted: item.hwScore === null ? true : item.hwScore > 0,
+              hwScore: item.hwScore,
+              testScore: item.testScore,
+              notes: item.notes.trim() || null,
+              recordedBy: 1,
+            });
+          }
+        }
+
+        nextAttendance.sort((a, b) => {
+          if (a.sessionDate !== b.sessionDate) return b.sessionDate.localeCompare(a.sessionDate);
+          return b.id - a.id;
+        });
+
+        return {
+          ...prev,
+          attendance: nextAttendance,
+          homeworkAlerts: recomputeGuestAlerts(prev.students, prev.classes, prev.branches, nextAttendance),
+        };
+      });
+      pushToast(`${t.toasts.scoresImported} (${records.length})`);
+      return;
+    }
+
+    try {
+      const res = await authFetch('/api/scores/import', {
         method: 'POST',
         body: JSON.stringify({ records }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Failed to import attendance');
+        throw new Error(err.error || 'Failed to submit scores');
       }
       const result = await res.json();
       await fetchBootstrap();
-      pushToast(`${t.toasts.attendanceImported} (${result.importedCount ?? records.length})`);
+      pushToast(`${t.toasts.scoresImported} (${result.totalCount ?? records.length})`);
     } catch (error) {
       pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
       throw error;
@@ -738,9 +800,10 @@ export default function App() {
   const handleDownloadClassTemplate = async (classId: number, sessionDate: string) => {
     if (!data) return;
     try {
-      await downloadAttendanceXlsxTemplate({
+      await downloadScoreXlsxTemplate({
         students: data.students,
         classes: data.classes,
+        existingAttendance: data.attendance,
         classId,
         sessionDate,
         lang,
@@ -2265,7 +2328,7 @@ export default function App() {
         />
       )}
       {data && modal.type === 'attendance' && (
-        <AttendanceModal
+        <SessionRollCallModal
           students={data.students}
           classes={data.classes}
           existingAttendance={data.attendance}
@@ -2274,20 +2337,21 @@ export default function App() {
           lang={lang}
           t={t}
           onClose={() => setModal({ type: 'none' })}
-          onSubmit={handleCreateAttendance}
+          onSubmit={handleSubmitSessionRollCall}
         />
       )}
       {data && modal.type === 'attendance_import' && (
         <AttendanceImportModal
           students={data.students}
           classes={data.classes}
+          existingAttendance={data.attendance}
           lang={lang}
           t={t}
           initialClassId={modal.classId}
           initialSessionDate={modal.sessionDate}
           onClose={() => setModal({ type: 'none' })}
           onTemplateDownloaded={() => pushToast(t.toasts.templateDownloaded)}
-          onImport={handleImportAttendance}
+          onImportScores={handleImportScores}
         />
       )}
       {data && modal.type === 'timesheet' && (
