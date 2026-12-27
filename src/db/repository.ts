@@ -1,4 +1,4 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   assignments,
@@ -999,6 +999,96 @@ export async function createAttendanceRecord(input: {
     return record;
   } catch (error) {
     console.error('Failed to create attendance record:', error);
+    throw new Error(DB_ERROR_MSG, { cause: error });
+  }
+}
+
+export async function createAttendanceRecordsBulk(
+  items: Array<{
+    studentId: number;
+    classId: number;
+    sessionDate: string;
+    attendanceStatus: string;
+    hwSubmitted: boolean;
+    hwScore?: number | null;
+    testScore?: number | null;
+    notes?: string | null;
+  }>,
+  recordedBy: number,
+  scopedBranchId: number | null,
+) {
+  try {
+    const uniqueStudentIds = Array.from(new Set(items.map((i) => i.studentId)));
+    const uniqueClassIds = Array.from(new Set(items.map((i) => i.classId)));
+
+    const [foundStudents, foundClasses] = await Promise.all([
+      db.select().from(students).where(inArray(students.id, uniqueStudentIds)),
+      db.select().from(classes).where(inArray(classes.id, uniqueClassIds)),
+    ]);
+
+    const studentMap = new Map(foundStudents.map((s) => [s.id, s]));
+    const classMap = new Map(foundClasses.map((c) => [c.id, c]));
+
+    for (const item of items) {
+      const stu = studentMap.get(item.studentId);
+      const cls = classMap.get(item.classId);
+      if (!stu || !cls) {
+        const err = new Error('One or more student or class references do not exist.');
+        (err as Error & { statusCode?: number }).statusCode = 400;
+        throw err;
+      }
+      if (scopedBranchId !== null) {
+        if (stu.branchId !== scopedBranchId || cls.branchId !== scopedBranchId) {
+          const err = new Error('Forbidden: Cannot import attendance for another branch.');
+          (err as Error & { statusCode?: number }).statusCode = 403;
+          throw err;
+        }
+      }
+    }
+
+    const inserted = await db.transaction(async (tx) => {
+      const rows = await tx
+        .insert(attendanceHomework)
+        .values(
+          items.map((item) => ({
+            studentId: item.studentId,
+            classId: item.classId,
+            sessionDate: item.sessionDate,
+            attendanceStatus: item.attendanceStatus,
+            hwSubmitted: Boolean(item.hwSubmitted),
+            hwScore: item.hwScore ?? null,
+            testScore: item.testScore ?? null,
+            notes: item.notes?.trim().slice(0, 500) || null,
+            recordedBy,
+          })),
+        )
+        .returning();
+
+      const deductByStudent = new Map<number, number>();
+      for (const item of items) {
+        if (item.attendanceStatus === 'present' || item.attendanceStatus === 'unexcused') {
+          deductByStudent.set(item.studentId, (deductByStudent.get(item.studentId) ?? 0) + 1);
+        }
+      }
+
+      for (const [stuId, deductCount] of deductByStudent.entries()) {
+        await tx
+          .update(students)
+          .set({
+            sessionsRemaining: sql`GREATEST(${students.sessionsRemaining} - ${deductCount}, 0)`,
+          })
+          .where(eq(students.id, stuId));
+      }
+
+      return rows;
+    });
+
+    return inserted;
+  } catch (error) {
+    if (error instanceof Error && 'statusCode' in error) {
+      throw error;
+    }
+    console.error('Failed to bulk import attendance records:', error);
     throw new Error(DB_ERROR_MSG, { cause: error });
   }
 }

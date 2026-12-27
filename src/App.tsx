@@ -18,14 +18,23 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
 import { auth, authFetch, logOut, signInWithGoogle } from './lib/firebase.ts';
 import { createInitialGuestData, recomputeGuestAlerts } from './lib/guestMockData.ts';
+import {
+  downloadAttendanceXlsxTemplate,
+  sanitizeCsvCell,
+  type AttendanceImportPayloadItem,
+} from './lib/attendanceSpreadsheet.ts';
 import { formatVnd, translations } from './i18n.ts';
 import { ChartsPanel } from './components/ChartsPanel.tsx';
 import { AssignmentsView } from './components/AssignmentsView.tsx';
+import { AttendanceCalendar } from './components/AttendanceCalendar.tsx';
+import { AttendanceImportModal } from './components/AttendanceImportModal.tsx';
+import { DatePickerInput } from './components/DatePickerInput.tsx';
 import {
   AttendanceModal,
   ClassModal,
@@ -59,7 +68,8 @@ type ModalState =
   | { type: 'student'; student: Student | null }
   | { type: 'class' }
   | { type: 'tuition' }
-  | { type: 'attendance' }
+  | { type: 'attendance'; classId?: number; sessionDate?: string }
+  | { type: 'attendance_import'; classId?: number; sessionDate?: string }
   | { type: 'timesheet' }
   | { type: 'upload' };
 
@@ -132,7 +142,9 @@ export default function App() {
   const [divisionFilter, setDivisionFilter] = useState<string>('all');
   const [branchFilter, setBranchFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [alertsSubTab, setAlertsSubTab] = useState<'hw_alerts' | 'log'>('hw_alerts');
+  const [alertsSubTab, setAlertsSubTab] = useState<'calendar' | 'hw_alerts' | 'log'>('calendar');
+  const [logDateFilter, setLogDateFilter] = useState<string>('');
+  const [payrollDateFilter, setPayrollDateFilter] = useState<string>('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [modal, setModal] = useState<ModalState>({ type: 'none' });
@@ -323,6 +335,16 @@ export default function App() {
     });
   }, [data?.attendance, divisionFilter, branchFilter, yearFilter, filteredClassIds]);
 
+  const filteredAttendanceLog = useMemo(() => {
+    if (!logDateFilter) return filteredAttendance;
+    return filteredAttendance.filter((rec) => rec.sessionDate === logDateFilter);
+  }, [filteredAttendance, logDateFilter]);
+
+  const attendanceDatesSet = useMemo(
+    () => new Set(filteredAttendance.map((rec) => rec.sessionDate)),
+    [filteredAttendance],
+  );
+
   const filteredTimesheets = useMemo(() => {
     return (data?.timesheets ?? []).filter((ts) => {
       if (divisionFilter !== 'all') {
@@ -338,6 +360,16 @@ export default function App() {
       return true;
     });
   }, [data?.timesheets, divisionFilter, branchFilter, filteredClassIds, classMap, staffMap]);
+
+  const visibleTimesheets = useMemo(() => {
+    if (!payrollDateFilter) return filteredTimesheets;
+    return filteredTimesheets.filter((ts) => ts.workDate === payrollDateFilter);
+  }, [filteredTimesheets, payrollDateFilter]);
+
+  const timesheetDatesSet = useMemo(
+    () => new Set(filteredTimesheets.map((ts) => ts.workDate)),
+    [filteredTimesheets],
+  );
 
   const filteredAssignments = useMemo(() => {
     return (data?.assignments ?? []).filter((a) => {
@@ -634,6 +666,91 @@ export default function App() {
     }
   };
 
+  const handleImportAttendance = async (records: AttendanceImportPayloadItem[]) => {
+    if (records.length === 0) return;
+
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        let nextId = Math.max(0, ...prev.attendance.map((a) => a.id));
+        const newRecords = records.map((item) => {
+          nextId += 1;
+          return {
+            id: nextId,
+            studentId: item.studentId,
+            classId: item.classId,
+            sessionDate: item.sessionDate,
+            attendanceStatus: item.attendanceStatus,
+            hwSubmitted: item.hwSubmitted,
+            hwScore: item.hwScore,
+            testScore: item.testScore,
+            notes: item.notes || null,
+            recordedBy: 1,
+          };
+        });
+
+        const deductMap = new Map<number, number>();
+        for (const item of records) {
+          if (item.attendanceStatus === 'present' || item.attendanceStatus === 'unexcused') {
+            deductMap.set(item.studentId, (deductMap.get(item.studentId) ?? 0) + 1);
+          }
+        }
+
+        const nextStudents = prev.students.map((s) => {
+          const deduct = deductMap.get(s.id) ?? 0;
+          return deduct > 0 ? { ...s, sessionsRemaining: Math.max(0, s.sessionsRemaining - deduct) } : s;
+        });
+
+        const nextAttendance = [...newRecords, ...prev.attendance].sort((a, b) => {
+          if (a.sessionDate !== b.sessionDate) return b.sessionDate.localeCompare(a.sessionDate);
+          return b.id - a.id;
+        });
+
+        return {
+          ...prev,
+          students: nextStudents,
+          attendance: nextAttendance,
+          homeworkAlerts: recomputeGuestAlerts(nextStudents, prev.classes, prev.branches, nextAttendance),
+        };
+      });
+      pushToast(`${t.toasts.attendanceImported} (${records.length})`);
+      return;
+    }
+
+    try {
+      const res = await authFetch('/api/attendance/import', {
+        method: 'POST',
+        body: JSON.stringify({ records }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to import attendance');
+      }
+      const result = await res.json();
+      await fetchBootstrap();
+      pushToast(`${t.toasts.attendanceImported} (${result.importedCount ?? records.length})`);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+      throw error;
+    }
+  };
+
+  const handleDownloadClassTemplate = async (classId: number, sessionDate: string) => {
+    if (!data) return;
+    try {
+      await downloadAttendanceXlsxTemplate({
+        students: data.students,
+        classes: data.classes,
+        classId,
+        sessionDate,
+        lang,
+      });
+      pushToast(t.toasts.templateDownloaded);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+    }
+  };
+
   const handleCreateTimesheet = async (payload: Record<string, unknown>) => {
     if (isGuest) {
       setData((prev) => {
@@ -823,14 +940,6 @@ export default function App() {
         ? ['Ma HS', 'Ho ten', 'Lop', 'Chi nhanh', 'Phu huynh', 'SDT Phu huynh', 'So buoi thieu BTVN lien tiep', 'Buoi gan nhat', 'Muc canh bao']
         : ['Student Code', 'Student Name', 'Class', 'Branch', 'Parent Name', 'Parent Phone', 'Consecutive Missed HW', 'Last Session', 'Severity'];
 
-    const escapeCsv = (val: string | number | null | undefined) => {
-      const str = String(val ?? '');
-      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-        return `"${str.replace(/"/g, '""')}"`;
-      }
-      return str;
-    };
-
     const rows = filteredAlerts.map((a) => [
       a.studentCode,
       a.studentName,
@@ -843,7 +952,7 @@ export default function App() {
       a.severity === 'critical' ? t.alerts.critical : t.alerts.warning,
     ]);
 
-    const csv = '\uFEFF' + [headers, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n');
+    const csv = '\uFEFF' + [headers, ...rows].map((row) => row.map(sanitizeCsvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1739,7 +1848,18 @@ export default function App() {
           {data && activeSection === 'alerts' && (
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto max-w-full">
+                  <button
+                    type="button"
+                    onClick={() => setAlertsSubTab('calendar')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      alertsSubTab === 'calendar'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.tabs.sessionCalendar}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setAlertsSubTab('hw_alerts')}
@@ -1764,19 +1884,67 @@ export default function App() {
                   </button>
                 </div>
 
-                {alertsSubTab === 'hw_alerts' && (
-                  <button
-                    type="button"
-                    onClick={handleExportAlertsCsv}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    {t.actions.exportCsv}
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                  {alertsSubTab === 'log' && (
+                    <div className="w-44">
+                      <DatePickerInput
+                        value={logDateFilter}
+                        onChange={setLogDateFilter}
+                        lang={lang}
+                        compact
+                        allowClear
+                        placeholder={t.calendar.allDates}
+                        todayLabel={t.actions.today}
+                        clearLabel={t.actions.clearDate}
+                        highlightedDates={attendanceDatesSet}
+                      />
+                    </div>
+                  )}
+
+                  {alertsSubTab === 'hw_alerts' && (
+                    <button
+                      type="button"
+                      onClick={handleExportAlertsCsv}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {t.actions.exportCsv}
+                    </button>
+                  )}
+
+                  {alertsSubTab !== 'calendar' && (
+                    <button
+                      type="button"
+                      onClick={() => setModal({ type: 'attendance_import' })}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium btn-secondary-outline rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {t.actions.importAttendance}
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {alertsSubTab === 'hw_alerts' ? (
+              {alertsSubTab === 'calendar' ? (
+                <AttendanceCalendar
+                  attendance={filteredAttendance}
+                  classes={filteredClasses}
+                  students={filteredStudents}
+                  lang={lang}
+                  t={t}
+                  onLogSession={({ classId, sessionDate }) =>
+                    setModal({ type: 'attendance', classId, sessionDate })
+                  }
+                  onOpenImport={(prefill) =>
+                    setModal({
+                      type: 'attendance_import',
+                      classId: prefill?.classId,
+                      sessionDate: prefill?.sessionDate,
+                    })
+                  }
+                  onDownloadClassTemplate={handleDownloadClassTemplate}
+                />
+              ) : alertsSubTab === 'hw_alerts' ? (
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
@@ -1846,14 +2014,14 @@ export default function App() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-sm">
-                        {filteredAttendance.length === 0 ? (
+                        {filteredAttendanceLog.length === 0 ? (
                           <tr>
                             <td colSpan={7} className="py-10 text-center text-xs text-slate-500">
                               {t.empty.noRecords}
                             </td>
                           </tr>
                         ) : (
-                          filteredAttendance.map((rec) => {
+                          filteredAttendanceLog.map((rec) => {
                             const stu = studentMap.get(rec.studentId);
                             const cls = classMap.get(rec.classId);
                             return (
@@ -1903,7 +2071,26 @@ export default function App() {
 
           {/* SECTION 6: TIMESHEETS & PAYROLL (Inline Editable Bonus/Penalty + Auto Net Pay) */}
           {data && activeSection === 'payroll' && (
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-slate-500 font-mono-num">
+                  {visibleTimesheets.length} / {filteredTimesheets.length}
+                </div>
+                <div className="w-48">
+                  <DatePickerInput
+                    value={payrollDateFilter}
+                    onChange={setPayrollDateFilter}
+                    lang={lang}
+                    compact
+                    allowClear
+                    placeholder={t.calendar.filterByDate}
+                    todayLabel={t.actions.today}
+                    clearLabel={t.actions.clearDate}
+                    highlightedDates={timesheetDatesSet}
+                  />
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -1919,14 +2106,14 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
-                    {filteredTimesheets.length === 0 ? (
+                    {visibleTimesheets.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="py-10 text-center text-xs text-slate-500">
                           {t.empty.noRecords}
                         </td>
                       </tr>
                     ) : (
-                      filteredTimesheets.map((ts) => {
+                      visibleTimesheets.map((ts) => {
                         const staffMember = staffMap.get(ts.userId);
                         const cls = ts.classId ? classMap.get(ts.classId) : undefined;
                         const edited = timesheetEdits[ts.id];
@@ -2024,6 +2211,7 @@ export default function App() {
                   </tbody>
                 </table>
               </div>
+              </div>
             </div>
           )}
 
@@ -2080,9 +2268,26 @@ export default function App() {
         <AttendanceModal
           students={data.students}
           classes={data.classes}
+          existingAttendance={data.attendance}
+          initialClassId={modal.classId}
+          initialSessionDate={modal.sessionDate}
+          lang={lang}
           t={t}
           onClose={() => setModal({ type: 'none' })}
           onSubmit={handleCreateAttendance}
+        />
+      )}
+      {data && modal.type === 'attendance_import' && (
+        <AttendanceImportModal
+          students={data.students}
+          classes={data.classes}
+          lang={lang}
+          t={t}
+          initialClassId={modal.classId}
+          initialSessionDate={modal.sessionDate}
+          onClose={() => setModal({ type: 'none' })}
+          onTemplateDownloaded={() => pushToast(t.toasts.templateDownloaded)}
+          onImport={handleImportAttendance}
         />
       )}
       {data && modal.type === 'timesheet' && (
@@ -2090,6 +2295,7 @@ export default function App() {
           staff={data.staff}
           classes={data.classes}
           students={data.students}
+          lang={lang}
           t={t}
           onClose={() => setModal({ type: 'none' })}
           onSubmit={handleCreateTimesheet}
@@ -2098,6 +2304,7 @@ export default function App() {
       {data && modal.type === 'upload' && (
         <UploadAssignmentModal
           classes={data.classes}
+          lang={lang}
           t={t}
           onClose={() => setModal({ type: 'none' })}
           onSubmit={handleUploadAssignment}

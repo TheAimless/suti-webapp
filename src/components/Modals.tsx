@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Upload, X } from 'lucide-react';
-import type { Branch, ClassItem, Division, Language, StaffUser, Student } from '../types.ts';
+import type { AttendanceRecord, Branch, ClassItem, Division, Language, StaffUser, Student } from '../types.ts';
 import { formatVnd, type Translations } from '../i18n.ts';
+import { getTodayIso, parseScheduleWeekdays } from '../lib/dateUtils.ts';
+import { DatePickerInput } from './DatePickerInput.tsx';
 
 function ModalFrame({
   title,
@@ -215,7 +217,12 @@ export function StudentModal({
           </div>
           <div>
             <label className={labelCls}>{t.modals.startDate}</label>
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={`${inputCls} font-mono-num`} />
+            <DatePickerInput
+              value={startDate}
+              onChange={setStartDate}
+              lang={lang}
+              todayLabel={t.actions.today}
+            />
           </div>
         </div>
 
@@ -375,7 +382,12 @@ export function ClassModal({
 
         <div>
           <label className={labelCls}>{t.modals.openingDate}</label>
-          <input type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} className={`${inputCls} font-mono-num`} />
+          <DatePickerInput
+            value={openingDate}
+            onChange={setOpeningDate}
+            lang={lang}
+            todayLabel={t.actions.today}
+          />
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
@@ -502,7 +514,12 @@ export function TuitionModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className={labelCls}>{t.tables.period}</label>
-            <input type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} className={`${inputCls} font-mono-num`} />
+            <DatePickerInput
+              value={periodStart}
+              onChange={setPeriodStart}
+              lang={lang}
+              todayLabel={t.actions.today}
+            />
           </div>
           <div>
             <label className={labelCls}>{t.tables.status}</label>
@@ -536,19 +553,43 @@ export function TuitionModal({
 export function AttendanceModal({
   students,
   classes,
+  existingAttendance,
+  initialClassId,
+  initialSessionDate,
+  lang,
   t,
   onClose,
   onSubmit,
 }: {
   students: Student[];
   classes: ClassItem[];
+  existingAttendance?: AttendanceRecord[];
+  initialClassId?: number;
+  initialSessionDate?: string;
+  lang: Language;
   t: Translations;
   onClose: () => void;
   onSubmit: (payload: Record<string, unknown>) => Promise<void>;
 }) {
-  const [studentId, setStudentId] = useState(students[0]?.id ? String(students[0].id) : '');
-  const [classId, setClassId] = useState(students[0]?.classId ? String(students[0].classId) : (classes[0]?.id ? String(classes[0].id) : ''));
-  const [sessionDate, setSessionDate] = useState(new Date().toISOString().slice(0, 10));
+  const initialStudent = useMemo(() => {
+    if (initialClassId) {
+      const inClass = students.find((s) => s.classId === initialClassId && s.status !== 'left');
+      if (inClass) return inClass;
+    }
+    return students[0];
+  }, [students, initialClassId]);
+
+  const [studentId, setStudentId] = useState(initialStudent?.id ? String(initialStudent.id) : '');
+  const [classId, setClassId] = useState(
+    initialClassId
+      ? String(initialClassId)
+      : initialStudent?.classId
+        ? String(initialStudent.classId)
+        : classes[0]?.id
+          ? String(classes[0].id)
+          : '',
+  );
+  const [sessionDate, setSessionDate] = useState(initialSessionDate || getTodayIso());
   const [attendanceStatus, setAttendanceStatus] = useState<'present' | 'excused' | 'unexcused'>('present');
   const [hwSubmitted, setHwSubmitted] = useState(true);
   const [hwScore, setHwScore] = useState('8.5');
@@ -556,10 +597,29 @@ export function AttendanceModal({
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const selectedClass = useMemo(
+    () => classes.find((c) => String(c.id) === classId),
+    [classes, classId],
+  );
+  const scheduledWeekdays = useMemo(
+    () => parseScheduleWeekdays(selectedClass?.scheduleInfo),
+    [selectedClass],
+  );
+  const loggedDatesForClass = useMemo(() => {
+    const set = new Set<string>();
+    if (!existingAttendance) return set;
+    for (const rec of existingAttendance) {
+      if (!classId || String(rec.classId) === classId) {
+        set.add(rec.sessionDate);
+      }
+    }
+    return set;
+  }, [existingAttendance, classId]);
+
   useEffect(() => {
     const stu = students.find((s) => String(s.id) === studentId);
-    if (stu?.classId) setClassId(String(stu.classId));
-  }, [studentId, students]);
+    if (stu?.classId && !initialClassId) setClassId(String(stu.classId));
+  }, [studentId, students, initialClassId]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -610,7 +670,14 @@ export function AttendanceModal({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className={labelCls}>{t.tables.sessionDate}</label>
-            <input type="date" required value={sessionDate} onChange={(e) => setSessionDate(e.target.value)} className={`${inputCls} font-mono-num`} />
+            <DatePickerInput
+              value={sessionDate}
+              onChange={setSessionDate}
+              lang={lang}
+              todayLabel={t.actions.today}
+              highlightedDates={loggedDatesForClass}
+              scheduledWeekdays={scheduledWeekdays}
+            />
           </div>
           <div>
             <label className={labelCls}>{t.tables.attendance}</label>
@@ -663,6 +730,7 @@ export function TimesheetModal({
   staff,
   classes,
   students,
+  lang,
   t,
   onClose,
   onSubmit,
@@ -670,6 +738,7 @@ export function TimesheetModal({
   staff: StaffUser[];
   classes: ClassItem[];
   students: Student[];
+  lang: Language;
   t: Translations;
   onClose: () => void;
   onSubmit: (payload: Record<string, unknown>) => Promise<void>;
@@ -678,7 +747,7 @@ export function TimesheetModal({
   const [userId, setUserId] = useState(defaultStaff ? String(defaultStaff.id) : '');
   const [classId, setClassId] = useState(classes[0]?.id ? String(classes[0].id) : '');
   const [studentId, setStudentId] = useState('');
-  const [workDate, setWorkDate] = useState(new Date().toISOString().slice(0, 10));
+  const [workDate, setWorkDate] = useState(getTodayIso());
   const [durationMinutes, setDurationMinutes] = useState('90');
   const [basePay, setBasePay] = useState(String(defaultStaff?.baseSessionRate || 220000));
   const [bonus, setBonus] = useState('0');
@@ -731,7 +800,12 @@ export function TimesheetModal({
           </div>
           <div>
             <label className={labelCls}>{t.tables.workDate}</label>
-            <input type="date" required value={workDate} onChange={(e) => setWorkDate(e.target.value)} className={`${inputCls} font-mono-num`} />
+            <DatePickerInput
+              value={workDate}
+              onChange={setWorkDate}
+              lang={lang}
+              todayLabel={t.actions.today}
+            />
           </div>
         </div>
 
@@ -796,11 +870,13 @@ export function TimesheetModal({
 /* 6. Upload Assignment / Worksheet Modal */
 export function UploadAssignmentModal({
   classes,
+  lang,
   t,
   onClose,
   onSubmit,
 }: {
   classes: ClassItem[];
+  lang: Language;
   t: Translations;
   onClose: () => void;
   onSubmit: (formData: FormData) => Promise<void>;
@@ -812,7 +888,7 @@ export function UploadAssignmentModal({
   const [gradeTag, setGradeTag] = useState('');
   const [weekUnit, setWeekUnit] = useState('');
   const [version, setVersion] = useState('v1');
-  const [lessonDate, setLessonDate] = useState(new Date().toISOString().slice(0, 10));
+  const [lessonDate, setLessonDate] = useState(getTodayIso());
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -858,7 +934,12 @@ export function UploadAssignmentModal({
           </div>
           <div>
             <label className={labelCls}>{t.tables.lessonDate}</label>
-            <input type="date" value={lessonDate} onChange={(e) => setLessonDate(e.target.value)} className={`${inputCls} font-mono-num`} />
+            <DatePickerInput
+              value={lessonDate}
+              onChange={setLessonDate}
+              lang={lang}
+              todayLabel={t.actions.today}
+            />
           </div>
         </div>
 

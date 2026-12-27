@@ -11,6 +11,7 @@ import {
   checkDatabaseHealth,
   createAssignment,
   createAttendanceRecord,
+  createAttendanceRecordsBulk,
   createClass,
   createStudent,
   createTimesheet,
@@ -76,6 +77,24 @@ function parsePositiveInt(val: unknown): number | null {
   const num = Number(val);
   if (!Number.isInteger(num) || num <= 0) return null;
   return num;
+}
+
+function isValidIsoDate(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val.trim());
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const dt = new Date(year, month, day);
+  return dt.getFullYear() === year && dt.getMonth() === month && dt.getDate() === day;
+}
+
+function parseOptionalScore(val: unknown): { ok: boolean; value: number | null } {
+  if (val === '' || val === null || val === undefined) return { ok: true, value: null };
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0 || num > 10) return { ok: false, value: null };
+  return { ok: true, value: Math.round(num * 10) / 10 };
 }
 
 function getSafeUploadPath(storedFilename: string): string | null {
@@ -383,6 +402,90 @@ async function startServer() {
     } catch (error) {
       console.error('POST /api/attendance failed:', error);
       res.status(500).json({ error: 'Unable to save attendance & homework record.' });
+    }
+  });
+
+  app.post('/api/attendance/import', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const currentUser = await resolveCurrentUser(req);
+      const { records } = req.body ?? {};
+      if (!Array.isArray(records) || records.length === 0) {
+        res.status(400).json({ error: 'At least one attendance record is required for import.' });
+        return;
+      }
+      if (records.length > 500) {
+        res.status(400).json({ error: 'Import batch exceeds maximum limit of 500 rows.' });
+        return;
+      }
+
+      const validated: Array<{
+        studentId: number;
+        classId: number;
+        sessionDate: string;
+        attendanceStatus: string;
+        hwSubmitted: boolean;
+        hwScore: number | null;
+        testScore: number | null;
+        notes: string | null;
+      }> = [];
+
+      for (let i = 0; i < records.length; i++) {
+        const row = records[i] ?? {};
+        const validStudentId = parsePositiveInt(row.studentId);
+        const validClassId = parsePositiveInt(row.classId);
+        if (!validStudentId || !validClassId) {
+          res.status(400).json({ error: `Row ${i + 1}: Valid student and class are required.` });
+          return;
+        }
+        if (!isValidIsoDate(row.sessionDate)) {
+          res.status(400).json({ error: `Row ${i + 1}: Invalid session date (expected YYYY-MM-DD).` });
+          return;
+        }
+        if (typeof row.attendanceStatus !== 'string' || !VALID_ATTENDANCE_STATUS.has(row.attendanceStatus)) {
+          res.status(400).json({ error: `Row ${i + 1}: Invalid attendance status.` });
+          return;
+        }
+        const hwScoreParsed = parseOptionalScore(row.hwScore);
+        const testScoreParsed = parseOptionalScore(row.testScore);
+        if (!hwScoreParsed.ok || !testScoreParsed.ok) {
+          res.status(400).json({ error: `Row ${i + 1}: Scores must be numbers between 0 and 10.` });
+          return;
+        }
+        const notes =
+          typeof row.notes === 'string' && row.notes.trim()
+            ? row.notes.trim().slice(0, 500)
+            : null;
+
+        validated.push({
+          studentId: validStudentId,
+          classId: validClassId,
+          sessionDate: row.sessionDate.trim(),
+          attendanceStatus: row.attendanceStatus,
+          hwSubmitted: Boolean(row.hwSubmitted),
+          hwScore: Boolean(row.hwSubmitted) ? hwScoreParsed.value : 0,
+          testScore: testScoreParsed.value,
+          notes,
+        });
+      }
+
+      const scopedBranchId =
+        currentUser.role === 'branch_manager' && currentUser.branchId
+          ? currentUser.branchId
+          : null;
+
+      const created = await createAttendanceRecordsBulk(validated, currentUser.id, scopedBranchId);
+      res.status(201).json({ importedCount: created.length, records: created });
+    } catch (error) {
+      const statusCode =
+        error instanceof Error && 'statusCode' in error
+          ? Number((error as Error & { statusCode?: number }).statusCode)
+          : 500;
+      if (statusCode === 400 || statusCode === 403) {
+        res.status(statusCode).json({ error: error instanceof Error ? error.message : 'Invalid import data.' });
+        return;
+      }
+      console.error('POST /api/attendance/import failed:', error);
+      res.status(500).json({ error: 'Unable to import attendance records.' });
     }
   });
 

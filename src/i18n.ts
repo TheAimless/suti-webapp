@@ -63,6 +63,10 @@ export interface Translations {
     logTimesheet: string;
     uploadMaterial: string;
     exportCsv: string;
+    importAttendance: string;
+    downloadTemplate: string;
+    today: string;
+    clearDate: string;
     save: string;
     cancel: string;
     edit: string;
@@ -114,8 +118,48 @@ export interface Translations {
     fileInfo: string;
   };
   tabs: {
+    sessionCalendar: string;
     hwAlerts: string;
     attendanceLog: string;
+  };
+  calendar: {
+    allClasses: string;
+    recordedSessions: string;
+    scheduledClasses: string;
+    missingHwMarker: string;
+    loggedCount: string;
+    noSessionsOnDay: string;
+    logForDate: string;
+    logThisClass: string;
+    downloadClassSheet: string;
+    scheduledNotLogged: string;
+    studentsInClass: string;
+    filterByDate: string;
+    allDates: string;
+  };
+  importModal: {
+    title: string;
+    subtitle: string;
+    step1Title: string;
+    step1Desc: string;
+    step2Title: string;
+    step2Desc: string;
+    prefillClass: string;
+    allActiveStudents: string;
+    prefillDate: string;
+    downloadXlsx: string;
+    downloadCsv: string;
+    chooseFile: string;
+    fileHint: string;
+    previewTitle: string;
+    validCount: string;
+    errorCount: string;
+    rowCol: string;
+    statusCol: string;
+    readyLabel: string;
+    importButton: string;
+    importing: string;
+    noValidRows: string;
   };
   alerts: {
     critical: string;
@@ -180,6 +224,8 @@ export interface Translations {
     materialUploaded: string;
     materialDeleted: string;
     csvExported: string;
+    templateDownloaded: string;
+    attendanceImported: string;
     errorPrefix: string;
   };
   empty: {
@@ -276,6 +322,10 @@ export const translations: Record<Language, Translations> = {
       logTimesheet: 'Thêm phiếu công',
       uploadMaterial: 'Tải lên tài liệu',
       exportCsv: 'Xuất CSV cảnh báo',
+      importAttendance: 'Nhập Excel / CSV',
+      downloadTemplate: 'Tải mẫu điểm danh',
+      today: 'Hôm nay',
+      clearDate: 'Xóa ngày',
       save: 'Lưu thay đổi',
       cancel: 'Hủy',
       edit: 'Sửa',
@@ -327,8 +377,48 @@ export const translations: Record<Language, Translations> = {
       fileInfo: 'Tệp đính kèm',
     },
     tabs: {
+      sessionCalendar: 'Lịch buổi học',
       hwAlerts: 'Cảnh báo thiếu BTVN liên tiếp',
       attendanceLog: 'Nhật ký điểm danh & Điểm số',
+    },
+    calendar: {
+      allClasses: 'Tất cả lớp học',
+      recordedSessions: 'Buổi đã điểm danh',
+      scheduledClasses: 'Lịch học dự kiến',
+      missingHwMarker: 'Có HS thiếu BTVN',
+      loggedCount: 'lượt đã ghi nhận',
+      noSessionsOnDay: 'Chưa có buổi điểm danh hoặc lịch học nào trong ngày này.',
+      logForDate: 'Điểm danh ngày này',
+      logThisClass: 'Điểm danh lớp này',
+      downloadClassSheet: 'Mẫu .xlsx',
+      scheduledNotLogged: 'Lớp theo lịch chưa điểm danh',
+      studentsInClass: 'học sinh',
+      filterByDate: 'Lọc theo ngày',
+      allDates: 'Tất cả ngày',
+    },
+    importModal: {
+      title: 'Nhập điểm danh hàng loạt (Excel / CSV)',
+      subtitle: 'Tải tệp mẫu đã điền sẵn danh sách học sinh của lớp, hoàn thiện trong Excel hoặc Google Sheets rồi tải lên để tự động tạo bản ghi.',
+      step1Title: 'Bước 1. Tải tệp mẫu điểm danh',
+      step1Desc: 'Chọn lớp và ngày học để xuất sẵn mã HS, mã lớp và cột hướng dẫn.',
+      step2Title: 'Bước 2. Tải lên tệp đã điền (.xlsx hoặc .csv)',
+      step2Desc: 'Hệ thống tự động kiểm tra mã học sinh, mã lớp, ngày học và điểm số trước khi lưu.',
+      prefillClass: 'Điền sẵn danh sách lớp',
+      allActiveStudents: 'Tất cả học sinh đang học',
+      prefillDate: 'Ngày học mặc định',
+      downloadXlsx: 'Tải mẫu Excel (.xlsx)',
+      downloadCsv: 'Tải mẫu CSV (.csv)',
+      chooseFile: 'Chọn tệp .xlsx hoặc .csv để kiểm tra',
+      fileHint: 'Hỗ trợ .xlsx, .csv (tối đa 500 dòng mỗi lần nhập)',
+      previewTitle: 'Xem trước dữ liệu nhập',
+      validCount: 'hợp lệ',
+      errorCount: 'lỗi cần sửa',
+      rowCol: 'Dòng',
+      statusCol: 'Kiểm tra',
+      readyLabel: 'Hợp lệ',
+      importButton: 'Nhập bản ghi hợp lệ',
+      importing: 'Đang nhập dữ liệu...',
+      noValidRows: 'Không có dòng hợp lệ nào để nhập.',
     },
     alerts: {
       critical: 'Khẩn cấp (3+ buổi)',
@@ -393,6 +483,8 @@ export const translations: Record<Language, Translations> = {
       materialUploaded: 'Đã tải lên tài liệu vào kho lưu trữ.',
       materialDeleted: 'Đã xóa tài liệu khỏi hệ thống.',
       csvExported: 'Đã xuất file CSV báo cáo cảnh báo BTVN.',
+      templateDownloaded: 'Đã tải xuống tệp mẫu điểm danh.',
+      attendanceImported: 'Đã nhập tự động bản ghi điểm danh.',
       errorPrefix: 'Lỗi: ',
     },
     empty: {
@@ -487,6 +579,10 @@ export const translations: Record<Language, Translations> = {
       logTimesheet: 'Log Timesheet',
       uploadMaterial: 'Upload Material',
       exportCsv: 'Export Alerts CSV',
+      importAttendance: 'Import Excel / CSV',
+      downloadTemplate: 'Download Template',
+      today: 'Today',
+      clearDate: 'Clear',
       save: 'Save Changes',
       cancel: 'Cancel',
       edit: 'Edit',
@@ -538,8 +634,48 @@ export const translations: Record<Language, Translations> = {
       fileInfo: 'Attachment',
     },
     tabs: {
+      sessionCalendar: 'Session Calendar',
       hwAlerts: 'Consecutive Missing Homework Alerts',
       attendanceLog: 'Attendance & Score Log',
+    },
+    calendar: {
+      allClasses: 'All Classes',
+      recordedSessions: 'Logged Sessions',
+      scheduledClasses: 'Scheduled Classes',
+      missingHwMarker: 'Missing HW flagged',
+      loggedCount: 'records logged',
+      noSessionsOnDay: 'No attendance records or scheduled classes on this date.',
+      logForDate: 'Log for This Date',
+      logThisClass: 'Log Session',
+      downloadClassSheet: '.xlsx Template',
+      scheduledNotLogged: 'Scheduled Classes Not Yet Logged',
+      studentsInClass: 'students',
+      filterByDate: 'Filter by Date',
+      allDates: 'All Dates',
+    },
+    importModal: {
+      title: 'Bulk Import Attendance (Excel / CSV)',
+      subtitle: 'Download a pre-filled class roster template, complete it in Excel or Google Sheets, and upload it to create attendance entries automatically.',
+      step1Title: 'Step 1. Download Attendance Template',
+      step1Desc: 'Pick a class and session date to pre-fill student codes, class codes, and an instructions sheet.',
+      step2Title: 'Step 2. Upload Completed File (.xlsx or .csv)',
+      step2Desc: 'Rows are validated against student codes, class codes, dates, and 0–10 score ranges before saving.',
+      prefillClass: 'Pre-fill Class Roster',
+      allActiveStudents: 'All Active Students',
+      prefillDate: 'Default Session Date',
+      downloadXlsx: 'Download Excel (.xlsx)',
+      downloadCsv: 'Download CSV (.csv)',
+      chooseFile: 'Choose .xlsx or .csv file to preview',
+      fileHint: 'Supports .xlsx and .csv (up to 500 rows per import)',
+      previewTitle: 'Import Validation Preview',
+      validCount: 'valid',
+      errorCount: 'with errors',
+      rowCol: 'Row',
+      statusCol: 'Check',
+      readyLabel: 'Valid',
+      importButton: 'Import Valid Entries',
+      importing: 'Importing entries...',
+      noValidRows: 'No valid rows available to import.',
     },
     alerts: {
       critical: 'Critical (3+ sessions)',
@@ -604,6 +740,8 @@ export const translations: Record<Language, Translations> = {
       materialUploaded: 'Teaching file uploaded to repository.',
       materialDeleted: 'Teaching file deleted.',
       csvExported: 'Homework alerts CSV report exported.',
+      templateDownloaded: 'Attendance template downloaded.',
+      attendanceImported: 'Attendance entries imported automatically.',
       errorPrefix: 'Error: ',
     },
     empty: {
