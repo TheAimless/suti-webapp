@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth, authFetch, logOut, signInWithGoogle } from './lib/firebase.ts';
+import { createInitialGuestData, recomputeGuestAlerts } from './lib/guestMockData.ts';
 import { formatVnd, translations } from './i18n.ts';
 import { ChartsPanel } from './components/ChartsPanel.tsx';
 import { AssignmentsView } from './components/AssignmentsView.tsx';
@@ -91,6 +92,14 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
 
+  const [guestConfig, setGuestConfig] = useState<{ enableGuestMode: boolean; autoLoginGuest: boolean }>({
+    enableGuestMode: import.meta.env.VITE_ENABLE_GUEST_MODE === 'true',
+    autoLoginGuest: import.meta.env.VITE_AUTO_LOGIN_GUEST === 'true',
+  });
+  const [configReady, setConfigReady] = useState(false);
+  const [isGuest, setIsGuest] = useState(false);
+  const [guestFiles] = useState<Map<number, Blob>>(() => new Map());
+
   const [data, setData] = useState<BootstrapPayload | null>(null);
   const [loadingData, setLoadingData] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -127,14 +136,47 @@ export default function App() {
   };
 
   useEffect(() => {
+    let active = true;
+    fetch('/api/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (!active || !cfg) return;
+        setGuestConfig({
+          enableGuestMode: Boolean(cfg.enableGuestMode) || import.meta.env.VITE_ENABLE_GUEST_MODE === 'true',
+          autoLoginGuest: Boolean(cfg.autoLoginGuest) || import.meta.env.VITE_AUTO_LOGIN_GUEST === 'true',
+        });
+      })
+      .catch(() => {
+        // Keep Vite env defaults
+      })
+      .finally(() => {
+        if (active) setConfigReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setFbUser(user);
+      if (user) setIsGuest(false);
       setAuthReady(true);
     });
     return unsub;
   }, []);
 
+  useEffect(() => {
+    if (authReady && configReady && !fbUser && guestConfig.enableGuestMode && guestConfig.autoLoginGuest) {
+      setIsGuest(true);
+    }
+  }, [authReady, configReady, fbUser, guestConfig]);
+
   const fetchBootstrap = useCallback(async () => {
+    if (isGuest) {
+      setData((prev) => prev ?? createInitialGuestData());
+      return;
+    }
     setLoadingData(true);
     setLoadError(null);
     try {
@@ -151,15 +193,17 @@ export default function App() {
     } finally {
       setLoadingData(false);
     }
-  }, []);
+  }, [isGuest]);
 
   useEffect(() => {
     if (fbUser) {
       fetchBootstrap();
+    } else if (isGuest) {
+      setData((prev) => prev ?? createInitialGuestData());
     } else {
       setData(null);
     }
-  }, [fbUser, fetchBootstrap]);
+  }, [fbUser, isGuest, fetchBootstrap]);
 
   // Adjust visible section when switching role
   const allowedSections = ROLE_VISIBLE_SECTIONS[viewRole];
@@ -312,8 +356,44 @@ export default function App() {
     };
   }, [filteredStudents, filteredPayments, filteredTimesheets, filteredAlerts]);
 
-  // API mutation handlers
+  // API mutation handlers (with local fake-data handlers when in Guest Mode)
   const handleSaveStudent = async (payload: Record<string, unknown>, id?: number) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        const nextStudents = id
+          ? prev.students.map((s) => (s.id === id ? { ...s, ...payload } as Student : s))
+          : [
+              {
+                id: Math.max(0, ...prev.students.map((s) => s.id)) + 1,
+                studentCode: String(payload.studentCode || `ST-${Date.now().toString().slice(-4)}`),
+                fullName: String(payload.fullName || ''),
+                birthYear: payload.birthYear ? Number(payload.birthYear) : null,
+                parentName: payload.parentName ? String(payload.parentName) : null,
+                parentFb: payload.parentFb ? String(payload.parentFb) : null,
+                parentPhone: payload.parentPhone ? String(payload.parentPhone) : null,
+                parentEmail: payload.parentEmail ? String(payload.parentEmail) : null,
+                academicYear: String(payload.academicYear || '2025-2026'),
+                classId: payload.classId ? Number(payload.classId) : null,
+                branchId: payload.branchId ? Number(payload.branchId) : null,
+                startDate: payload.startDate ? String(payload.startDate) : new Date().toISOString().slice(0, 10),
+                status: (payload.status as Student['status']) || 'active',
+                leaveDate: null,
+                sessionsRemaining: Number(payload.sessionsRemaining || 0),
+                curriculumNotes: payload.curriculumNotes ? String(payload.curriculumNotes) : null,
+              },
+              ...prev.students,
+            ];
+        return {
+          ...prev,
+          students: nextStudents,
+          homeworkAlerts: recomputeGuestAlerts(nextStudents, prev.classes, prev.branches, prev.attendance),
+        };
+      });
+      pushToast(t.toasts.studentSaved);
+      return;
+    }
+
     try {
       const url = id ? `/api/students/${id}` : '/api/students';
       const method = id ? 'PATCH' : 'POST';
@@ -331,6 +411,20 @@ export default function App() {
   };
 
   const handleDeleteStudent = async (id: number) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        const nextStudents = prev.students.filter((s) => s.id !== id);
+        return {
+          ...prev,
+          students: nextStudents,
+          homeworkAlerts: recomputeGuestAlerts(nextStudents, prev.classes, prev.branches, prev.attendance),
+        };
+      });
+      pushToast(t.toasts.studentDeleted);
+      return;
+    }
+
     try {
       const res = await authFetch(`/api/students/${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete student');
@@ -342,6 +436,29 @@ export default function App() {
   };
 
   const handleCreateClass = async (payload: Record<string, unknown>) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        const nextClass = {
+          id: Math.max(0, ...prev.classes.map((c) => c.id)) + 1,
+          code: String(payload.code || '').toUpperCase(),
+          name: String(payload.name || ''),
+          academicYear: String(payload.academicYear || '2025-2026'),
+          division: (payload.division as Division) || 'math_science',
+          branchId: payload.branchId ? Number(payload.branchId) : null,
+          teacherId: payload.teacherId ? Number(payload.teacherId) : null,
+          taId: payload.taId ? Number(payload.taId) : null,
+          scheduleInfo: payload.scheduleInfo ? String(payload.scheduleInfo) : null,
+          feePerSession: Number(payload.feePerSession || 250000),
+          openingDate: payload.openingDate ? String(payload.openingDate) : null,
+          status: 'active',
+        };
+        return { ...prev, classes: [nextClass, ...prev.classes] };
+      });
+      pushToast(t.toasts.classCreated);
+      return;
+    }
+
     try {
       const res = await authFetch('/api/classes', { method: 'POST', body: JSON.stringify(payload) });
       if (!res.ok) {
@@ -357,6 +474,44 @@ export default function App() {
   };
 
   const handleCreateTuition = async (payload: Record<string, unknown>) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        const fee = Number(payload.feePerSession || 0);
+        const sessions = Number(payload.sessionsCount || 0);
+        const discount = Math.max(0, Math.min(100, Number(payload.discountPercent || 0)));
+        const totalAmount = Math.round(fee * sessions * (1 - discount / 100));
+        const status = (payload.status as 'paid' | 'pending' | 'overdue') || 'paid';
+        const studentId = Number(payload.studentId);
+        const nextPayment = {
+          id: Math.max(0, ...prev.tuitionPayments.map((p) => p.id)) + 1,
+          studentId,
+          classId: payload.classId ? Number(payload.classId) : null,
+          feePerSession: fee,
+          sessionsCount: sessions,
+          discountPercent: discount,
+          totalAmount,
+          status,
+          periodStart: payload.periodStart ? String(payload.periodStart) : null,
+          paymentNotes: payload.paymentNotes ? String(payload.paymentNotes) : null,
+          paidAt: new Date().toISOString(),
+        };
+        const nextStudents =
+          status === 'paid'
+            ? prev.students.map((s) =>
+                s.id === studentId ? { ...s, sessionsRemaining: s.sessionsRemaining + sessions } : s,
+              )
+            : prev.students;
+        return {
+          ...prev,
+          students: nextStudents,
+          tuitionPayments: [nextPayment, ...prev.tuitionPayments],
+        };
+      });
+      pushToast(t.toasts.tuitionRecorded);
+      return;
+    }
+
     try {
       const res = await authFetch('/api/tuition', { method: 'POST', body: JSON.stringify(payload) });
       if (!res.ok) {
@@ -372,6 +527,28 @@ export default function App() {
   };
 
   const handleMarkPaid = async (id: number) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        const target = prev.tuitionPayments.find((p) => p.id === id);
+        if (!target) return prev;
+        const nextPayments = prev.tuitionPayments.map((p) =>
+          p.id === id ? { ...p, status: 'paid' as const } : p,
+        );
+        const nextStudents =
+          target.status !== 'paid'
+            ? prev.students.map((s) =>
+                s.id === target.studentId
+                  ? { ...s, sessionsRemaining: s.sessionsRemaining + target.sessionsCount }
+                  : s,
+              )
+            : prev.students;
+        return { ...prev, students: nextStudents, tuitionPayments: nextPayments };
+      });
+      pushToast(t.toasts.tuitionMarkedPaid);
+      return;
+    }
+
     try {
       const res = await authFetch(`/api/tuition/${id}`, {
         method: 'PATCH',
@@ -386,6 +563,41 @@ export default function App() {
   };
 
   const handleCreateAttendance = async (payload: Record<string, unknown>) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        const studentId = Number(payload.studentId);
+        const status = (payload.attendanceStatus as 'present' | 'excused' | 'unexcused') || 'present';
+        const nextRec = {
+          id: Math.max(0, ...prev.attendance.map((a) => a.id)) + 1,
+          studentId,
+          classId: Number(payload.classId),
+          sessionDate: String(payload.sessionDate),
+          attendanceStatus: status,
+          hwSubmitted: Boolean(payload.hwSubmitted),
+          hwScore: payload.hwScore !== null && payload.hwScore !== undefined ? Number(payload.hwScore) : null,
+          testScore: payload.testScore !== null && payload.testScore !== undefined ? Number(payload.testScore) : null,
+          notes: payload.notes ? String(payload.notes) : null,
+          recordedBy: 1,
+        };
+        const nextAttendance = [nextRec, ...prev.attendance];
+        const nextStudents =
+          status === 'present' || status === 'unexcused'
+            ? prev.students.map((s) =>
+                s.id === studentId ? { ...s, sessionsRemaining: Math.max(0, s.sessionsRemaining - 1) } : s,
+              )
+            : prev.students;
+        return {
+          ...prev,
+          students: nextStudents,
+          attendance: nextAttendance,
+          homeworkAlerts: recomputeGuestAlerts(nextStudents, prev.classes, prev.branches, nextAttendance),
+        };
+      });
+      pushToast(t.toasts.attendanceSaved);
+      return;
+    }
+
     try {
       const res = await authFetch('/api/attendance', { method: 'POST', body: JSON.stringify(payload) });
       if (!res.ok) {
@@ -401,6 +613,28 @@ export default function App() {
   };
 
   const handleCreateTimesheet = async (payload: Record<string, unknown>) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        const nextTs: TimesheetItem = {
+          id: Math.max(0, ...prev.timesheets.map((item) => item.id)) + 1,
+          userId: Number(payload.userId),
+          classId: payload.classId ? Number(payload.classId) : null,
+          studentId: payload.studentId ? Number(payload.studentId) : null,
+          workDate: String(payload.workDate),
+          durationMinutes: Number(payload.durationMinutes || 90),
+          basePay: Number(payload.basePay || 0),
+          bonus: Number(payload.bonus || 0),
+          penalty: Number(payload.penalty || 0),
+          approved: false,
+          notes: payload.notes ? String(payload.notes) : null,
+        };
+        return { ...prev, timesheets: [nextTs, ...prev.timesheets] };
+      });
+      pushToast(t.toasts.timesheetSaved);
+      return;
+    }
+
     try {
       const res = await authFetch('/api/timesheets', { method: 'POST', body: JSON.stringify(payload) });
       if (!res.ok) {
@@ -421,6 +655,25 @@ export default function App() {
     const penalty = edited !== undefined ? Number(edited.penalty || 0) : ts.penalty;
     const approved = overrideApproved !== undefined ? overrideApproved : ts.approved;
 
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          timesheets: prev.timesheets.map((row) =>
+            row.id === ts.id ? { ...row, bonus, penalty, approved } : row,
+          ),
+        };
+      });
+      setTimesheetEdits((prev) => {
+        const copy = { ...prev };
+        delete copy[ts.id];
+        return copy;
+      });
+      pushToast(t.toasts.timesheetUpdated);
+      return;
+    }
+
     try {
       const res = await authFetch(`/api/timesheets/${ts.id}`, {
         method: 'PATCH',
@@ -440,6 +693,36 @@ export default function App() {
   };
 
   const handleUploadAssignment = async (formData: FormData) => {
+    if (isGuest) {
+      const file = formData.get('file');
+      if (!(file instanceof File)) return;
+      setData((prev) => {
+        if (!prev) return prev;
+        const nextId = Math.max(0, ...prev.assignments.map((a) => a.id)) + 1;
+        guestFiles.set(nextId, file);
+        const nextItem: AssignmentItem = {
+          id: nextId,
+          classId: formData.get('classId') ? Number(formData.get('classId')) : null,
+          uploadedBy: 1,
+          title: String(formData.get('title') || file.name),
+          academicYear: String(formData.get('academicYear') || '2025-2026'),
+          subjectTag: formData.get('subjectTag') ? String(formData.get('subjectTag')) : null,
+          gradeTag: formData.get('gradeTag') ? String(formData.get('gradeTag')) : null,
+          weekUnit: formData.get('weekUnit') ? String(formData.get('weekUnit')) : null,
+          version: String(formData.get('version') || 'v1'),
+          lessonDate: formData.get('lessonDate') ? String(formData.get('lessonDate')) : null,
+          originalFilename: file.name,
+          storedFilename: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          fileSizeBytes: file.size,
+          createdAt: new Date().toISOString(),
+        };
+        return { ...prev, assignments: [nextItem, ...prev.assignments] };
+      });
+      pushToast(t.toasts.materialUploaded);
+      return;
+    }
+
     try {
       const res = await authFetch('/api/assignments', {
         method: 'POST',
@@ -458,6 +741,24 @@ export default function App() {
   };
 
   const handleDownloadAssignment = async (item: AssignmentItem) => {
+    if (isGuest) {
+      const blob =
+        guestFiles.get(item.id) ??
+        new Blob(
+          [`SuTi Education Demo Material\nTitle: ${item.title}\nFile: ${item.originalFilename}\nLesson Date: ${item.lessonDate || ''}\n`],
+          { type: 'text/plain;charset=utf-8' },
+        );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.originalFilename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
     try {
       const res = await authFetch(`/api/assignments/${item.id}/download`);
       if (!res.ok) throw new Error('Download failed');
@@ -476,6 +777,13 @@ export default function App() {
   };
 
   const handleDeleteAssignment = async (id: number) => {
+    if (isGuest) {
+      guestFiles.delete(id);
+      setData((prev) => (prev ? { ...prev, assignments: prev.assignments.filter((a) => a.id !== id) } : prev));
+      pushToast(t.toasts.materialDeleted);
+      return;
+    }
+
     try {
       const res = await authFetch(`/api/assignments/${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Delete failed');
@@ -526,8 +834,8 @@ export default function App() {
     pushToast(t.toasts.csvExported);
   };
 
-  // Auth Loading Gate
-  if (!authReady) {
+  // Auth & Config Loading Gate
+  if (!authReady || !configReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8F9FB]">
         <p className="text-sm text-slate-500">{t.empty.loading}</p>
@@ -536,7 +844,7 @@ export default function App() {
   }
 
   // Sign-In Screen
-  if (!fbUser) {
+  if (!fbUser && !isGuest) {
     return (
       <div className="min-h-screen bg-[#F8F9FB] flex flex-col">
         <header className="h-16 px-6 bg-white border-b border-slate-200 flex items-center justify-between">
@@ -581,6 +889,16 @@ export default function App() {
             >
               {signingIn ? t.signingIn : t.signInButton}
             </button>
+
+            {guestConfig.enableGuestMode && (
+              <button
+                type="button"
+                onClick={() => setIsGuest(true)}
+                className="mt-3 w-full py-2.5 px-4 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+              >
+                {t.guestButton}
+              </button>
+            )}
 
             <div className="mt-6 pt-5 border-t border-slate-100 text-xs text-slate-500 flex flex-wrap gap-x-2 gap-y-1">
               <span>{t.divisions.math_science}</span>
@@ -788,14 +1106,23 @@ export default function App() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-900 truncate">
-                {fbUser.displayName || data?.currentUser.fullName || fbUser.email}
+                {isGuest ? t.guestName : (fbUser?.displayName || data?.currentUser.fullName || fbUser?.email)}
               </div>
-              <div className="text-[11px] text-slate-500 truncate">{fbUser.email}</div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {isGuest ? t.guestSubtitle : fbUser?.email}
+              </div>
             </div>
             <button
               type="button"
-              onClick={() => logOut()}
-              title={t.signOut}
+              onClick={() => {
+                if (isGuest) {
+                  setIsGuest(false);
+                  setData(null);
+                } else {
+                  logOut();
+                }
+              }}
+              title={isGuest ? t.exitGuest : t.signOut}
               className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-4 h-4" />

@@ -6,6 +6,10 @@ export interface Translations {
   signInTitle: string;
   signInSubtitle: string;
   signInButton: string;
+  guestButton: string;
+  guestName: string;
+  guestSubtitle: string;
+  exitGuest: string;
   signOut: string;
   signingIn: string;
   roleLabel: string;
@@ -190,6 +194,10 @@ export const translations: Record<Language, Translations> = {
     signInSubtitle:
       'Đăng nhập bằng tài khoản Google để truy cập dữ liệu học sinh, lớp học, học phí, bảng công và kho tài liệu giảng dạy trên PostgreSQL.',
     signInButton: 'Đăng nhập bằng Google',
+    guestButton: 'Dùng thử chế độ Khách (Dữ liệu mẫu)',
+    guestName: 'Khách (Dữ liệu mẫu)',
+    guestSubtitle: 'Chế độ thử nghiệm cục bộ',
+    exitGuest: 'Thoát chế độ Khách',
     signOut: 'Đăng xuất',
     signingIn: 'Đang xác thực...',
     roleLabel: 'Vai trò hiển thị',
@@ -395,6 +403,10 @@ export const translations: Record<Language, Translations> = {
     signInSubtitle:
       'Sign in with Google to access student records, class rosters, tuition packages, payroll timesheets, and teaching materials stored in PostgreSQL.',
     signInButton: 'Sign in with Google',
+    guestButton: 'Continue as Guest (Demo Data)',
+    guestName: 'Guest User (Demo)',
+    guestSubtitle: 'Local demo dataset',
+    exitGuest: 'Exit Guest Mode',
     signOut: 'Sign out',
     signingIn: 'Authenticating...',
     roleLabel: 'Active Role View',

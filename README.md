@@ -25,3 +25,20 @@ Requires **Node.js 24 LTS (or 22+)** and **Docker Desktop / Docker Engine**.
 3. **Windows**:
    Double-click `install-windows.bat` or run it from Command Prompt inside the project folder.
 4. Open `http://localhost:3000` (and verify database status at `http://localhost:3000/api/health`).
+
+## Localhost Guest Mode (No Google Sign-In Required)
+
+To run locally with pre-populated demo data without signing in via Google, edit `suti.config.json` in the project root:
+
+```json
+{
+  "enableGuestMode": true,
+  "autoLoginGuest": true
+}
+```
+
+- Set `"enableGuestMode": true` to show a **Continue as Guest (Demo Data)** button on the login screen.
+- Set `"autoLoginGuest": true` as well to enter Guest Mode automatically on load.
+- You can also override these in `.env` with `ENABLE_GUEST_MODE=true` and `AUTO_LOGIN_GUEST=true`.
+- Changes take effect immediately on page refresh without rebuilding, while all PostgreSQL `/api/*` endpoints remain protected by Firebase Authentication.
+

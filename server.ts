@@ -94,9 +94,35 @@ async function resolveCurrentUser(req: AuthRequest) {
   return getOrCreateUser(uid, email, displayName);
 }
 
+function readGuestConfig(): { enableGuestMode: boolean; autoLoginGuest: boolean } {
+  let fileCfg: { enableGuestMode?: unknown; autoLoginGuest?: unknown } = {};
+  try {
+    const raw = fs.readFileSync(path.resolve(__dirname, 'suti.config.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      fileCfg = parsed;
+    }
+  } catch {
+    // Default to guest mode disabled if suti.config.json is absent or unreadable
+  }
+
+  const enableGuestMode =
+    process.env.ENABLE_GUEST_MODE === 'true' || fileCfg.enableGuestMode === true;
+  const autoLoginGuest =
+    enableGuestMode &&
+    (process.env.AUTO_LOGIN_GUEST === 'true' || fileCfg.autoLoginGuest === true);
+
+  return { enableGuestMode, autoLoginGuest };
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
+
+  // Public runtime feature config (never exposes secrets)
+  app.get('/api/config', (_req, res) => {
+    res.json(readGuestConfig());
+  });
 
   // Health check endpoint (lazy DB check only when requested; never on startup)
   app.get('/api/health', async (_req, res) => {
