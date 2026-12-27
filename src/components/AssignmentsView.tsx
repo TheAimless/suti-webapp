@@ -22,7 +22,7 @@ function FileIcon({ filename }: { filename: string }) {
   if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
     return <Image className="w-4 h-4 text-sky-700 shrink-0" />;
   }
-  return <FileText className="w-4 h-4 text-blue-700 shrink-0" />;
+  return <FileText className="w-4 h-4 text-brand shrink-0" />;
 }
 
 export function AssignmentsView({
@@ -66,7 +66,7 @@ export function AssignmentsView({
         <button
           type="button"
           onClick={onOpenUpload}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium btn-brand rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Upload className="w-4 h-4" />
           {t.actions.uploadMaterial}
@@ -82,7 +82,7 @@ export function AssignmentsView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t.assignments.searchPlaceholder}
-              className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus-brand"
             />
           </div>
           <span className="text-xs text-slate-500 font-mono-num">
@@ -98,7 +98,7 @@ export function AssignmentsView({
             <button
               type="button"
               onClick={onOpenUpload}
-              className="mt-4 inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer"
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 text-xs font-medium btn-brand-soft rounded-lg transition-colors cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
               {t.actions.uploadMaterial}
@@ -165,7 +165,7 @@ export function AssignmentsView({
                           <button
                             type="button"
                             onClick={() => onDownload(item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-brand hover-brand-soft rounded-md transition-colors cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
                             {t.actions.download}

@@ -12,6 +12,8 @@ export interface Translations {
   exitGuest: string;
   signOut: string;
   signingIn: string;
+  themeSuti: string;
+  themeClassic: string;
   roleLabel: string;
   roles: Record<Role, string>;
   divisions: Record<Division, string>;
@@ -200,6 +202,8 @@ export const translations: Record<Language, Translations> = {
     exitGuest: 'Thoát chế độ Khách',
     signOut: 'Đăng xuất',
     signingIn: 'Đang xác thực...',
+    themeSuti: 'SuTi',
+    themeClassic: 'Cổ điển',
     roleLabel: 'Vai trò hiển thị',
     roles: {
       manager: 'Quản lý (Hội sở)',
@@ -409,6 +413,8 @@ export const translations: Record<Language, Translations> = {
     exitGuest: 'Exit Guest Mode',
     signOut: 'Sign out',
     signingIn: 'Authenticating...',
+    themeSuti: 'SuTi',
+    themeClassic: 'Classic',
     roleLabel: 'Active Role View',
     roles: {
       manager: 'Manager (HQ)',

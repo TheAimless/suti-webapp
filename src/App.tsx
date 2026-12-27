@@ -35,6 +35,7 @@ import {
   UploadAssignmentModal,
 } from './components/Modals.tsx';
 import type {
+  AppTheme,
   AssignmentItem,
   BootstrapPayload,
   Division,
@@ -87,6 +88,27 @@ export default function App() {
     }
   });
   const t = translations[lang];
+
+  const [theme, setTheme] = useState<AppTheme>(() => {
+    try {
+      return localStorage.getItem('suti_theme') === 'classic' ? 'classic' : 'suti';
+    } catch {
+      return 'suti';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  const switchTheme = (next: AppTheme) => {
+    setTheme(next);
+    try {
+      localStorage.setItem('suti_theme', next);
+    } catch {
+      // Ignore storage errors in restricted iframes
+    }
+  };
 
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -834,10 +856,38 @@ export default function App() {
     pushToast(t.toasts.csvExported);
   };
 
+  const renderThemeSwitcher = () => (
+    <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+      <button
+        type="button"
+        onClick={() => switchTheme('suti')}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+          theme === 'suti' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+          <span className="w-2 h-2 rounded-xs bg-[#5FA542]" />
+          <span className="w-2 h-2 rounded-xs bg-[#F27F12]" />
+        </span>
+        {t.themeSuti}
+      </button>
+      <button
+        type="button"
+        onClick={() => switchTheme('classic')}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+          theme === 'classic' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <span className="w-2 h-2 rounded-xs bg-[#1D4ED8]" aria-hidden="true" />
+        {t.themeClassic}
+      </button>
+    </div>
+  );
+
   // Auth & Config Loading Gate
   if (!authReady || !configReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8F9FB]">
+      <div className="min-h-screen flex items-center justify-center bg-canvas">
         <p className="text-sm text-slate-500">{t.empty.loading}</p>
       </div>
     );
@@ -846,36 +896,45 @@ export default function App() {
   // Sign-In Screen
   if (!fbUser && !isGuest) {
     return (
-      <div className="min-h-screen bg-[#F8F9FB] flex flex-col">
-        <header className="h-16 px-6 bg-white border-b border-slate-200 flex items-center justify-between">
-          <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
-            {t.brand}
-          </span>
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => switchLang('vi')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                lang === 'vi' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              VI
-            </button>
-            <button
-              type="button"
-              onClick={() => switchLang('en')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                lang === 'en' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              EN
-            </button>
+      <div className="min-h-screen bg-canvas flex flex-col">
+        <div className="h-[3px] w-full brand-top-rule" />
+        <header className="h-16 px-6 bg-white border-b border-slate-200 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-md bg-brand-mark flex items-center justify-center shrink-0">
+              <GraduationCap className="w-4 h-4" />
+            </div>
+            <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
+              {t.brand}
+            </span>
+          </div>
+          <div className="flex items-center gap-2.5">
+            {renderThemeSwitcher()}
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => switchLang('vi')}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  lang === 'vi' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                VI
+              </button>
+              <button
+                type="button"
+                onClick={() => switchLang('en')}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  lang === 'en' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                EN
+              </button>
+            </div>
           </div>
         </header>
 
         <main className="flex-1 flex items-center justify-center p-6">
           <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-8">
-            <div className="w-11 h-11 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center mb-5">
+            <div className="w-11 h-11 rounded-lg bg-brand-soft text-brand flex items-center justify-center mb-5">
               <GraduationCap className="w-6 h-6" />
             </div>
             <h1 className="text-xl font-bold text-slate-900 leading-snug">{t.signInTitle}</h1>
@@ -885,7 +944,7 @@ export default function App() {
               type="button"
               onClick={handleSignIn}
               disabled={signingIn}
-              className="mt-6 w-full py-2.5 px-4 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+              className="mt-6 w-full py-2.5 px-4 text-sm font-medium btn-brand disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
             >
               {signingIn ? t.signingIn : t.signInButton}
             </button>
@@ -894,7 +953,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsGuest(true)}
-                className="mt-3 w-full py-2.5 px-4 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+                className="mt-3 w-full py-2.5 px-4 text-sm font-medium btn-secondary-outline rounded-lg transition-colors cursor-pointer"
               >
                 {t.guestButton}
               </button>
@@ -935,7 +994,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setModal({ type: 'student', student: null })}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium btn-brand rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           {t.actions.addStudent}
@@ -947,7 +1006,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setModal({ type: 'class' })}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium btn-brand rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           {t.actions.addClass}
@@ -959,7 +1018,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setModal({ type: 'tuition' })}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium btn-brand rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           {t.actions.recordPayment}
@@ -971,7 +1030,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setModal({ type: 'attendance' })}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium btn-brand rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           {t.actions.logAttendance}
@@ -983,7 +1042,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setModal({ type: 'timesheet' })}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium btn-brand rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           {t.actions.logTimesheet}
@@ -995,7 +1054,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setModal({ type: 'upload' })}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium btn-brand rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           {t.actions.uploadMaterial}
@@ -1015,7 +1074,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F9FB] flex">
+    <div className="min-h-screen bg-canvas flex flex-col">
+      <div className="h-[3px] w-full brand-top-rule shrink-0" />
+      <div className="flex-1 flex min-h-0">
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
@@ -1032,7 +1093,7 @@ export default function App() {
       >
         <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-brand-mark flex items-center justify-center shrink-0">
               <GraduationCap className="w-4 h-4" />
             </div>
             <span className="text-base font-bold tracking-tight text-slate-900 truncate">
@@ -1056,7 +1117,7 @@ export default function App() {
           <select
             value={viewRole}
             onChange={(e) => setViewRole(e.target.value as Role)}
-            className="w-full px-3 py-2 text-xs font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            className="w-full px-3 py-2 text-xs font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus-brand"
           >
             {ALL_ROLES.map((r) => (
               <option key={r} value={r}>
@@ -1083,16 +1144,16 @@ export default function App() {
                   }}
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors cursor-pointer ${
                     active
-                      ? 'bg-blue-50 text-blue-700'
+                      ? 'bg-brand-soft text-brand'
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 truncate">
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-400'}`} />
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-brand-vivid' : 'text-slate-400'}`} />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.key === 'alerts' && kpis.hwAlertsCount > 0 && (
-                    <span className="text-xs font-mono-num font-semibold text-red-600">
+                    <span className="text-xs font-mono-num font-semibold text-brand-secondary">
                       {kpis.hwAlertsCount}
                     </span>
                   )}
@@ -1151,7 +1212,9 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Theme Switcher */}
+            <div className="hidden md:block">{renderThemeSwitcher()}</div>
             {/* Instant VI | EN Language Switcher */}
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
               <button
@@ -1178,45 +1241,48 @@ export default function App() {
         </header>
 
         {/* Hierarchical Filter Bar */}
-        <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
-          <select
-            value={yearFilter}
-            onChange={(e) => setYearFilter(e.target.value)}
-            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
-          >
-            <option value="all">{t.filters.allYears}</option>
-            <option value="2025-2026">2025-2026</option>
-            <option value="2026-2027">2026-2027</option>
-          </select>
+        <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus-brand"
+            >
+              <option value="all">{t.filters.allYears}</option>
+              <option value="2025-2026">2025-2026</option>
+              <option value="2026-2027">2026-2027</option>
+            </select>
 
-          <select
-            value={divisionFilter}
-            onChange={(e) => setDivisionFilter(e.target.value)}
-            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
-          >
-            <option value="all">{t.filters.allDivisions}</option>
-            <option value="math_science">{t.divisions.math_science}</option>
-            <option value="english_online">{t.divisions.english_online}</option>
-            <option value="english_offline">{t.divisions.english_offline}</option>
-            <option value="english_1on1">{t.divisions.english_1on1}</option>
-          </select>
+            <select
+              value={divisionFilter}
+              onChange={(e) => setDivisionFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus-brand"
+            >
+              <option value="all">{t.filters.allDivisions}</option>
+              <option value="math_science">{t.divisions.math_science}</option>
+              <option value="english_online">{t.divisions.english_online}</option>
+              <option value="english_offline">{t.divisions.english_offline}</option>
+              <option value="english_1on1">{t.divisions.english_1on1}</option>
+            </select>
 
-          <select
-            value={branchFilter}
-            onChange={(e) => setBranchFilter(e.target.value)}
-            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
-          >
-            {viewRole !== 'branch_manager' && <option value="all">{t.filters.allBranches}</option>}
-            {(data?.branches ?? []).map((b) => (
-              <option key={b.id} value={b.id}>
-                {lang === 'vi' ? b.name : b.nameEn}
-              </option>
-            ))}
-          </select>
+            <select
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus-brand"
+            >
+              {viewRole !== 'branch_manager' && <option value="all">{t.filters.allBranches}</option>}
+              {(data?.branches ?? []).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {lang === 'vi' ? b.name : b.nameEn}
+                </option>
+              ))}
+            </select>
 
-          {viewRole === 'branch_manager' && (
-            <span className="text-xs text-slate-500">{t.filters.branchLockedNote}</span>
-          )}
+            {viewRole === 'branch_manager' && (
+              <span className="text-xs text-slate-500">{t.filters.branchLockedNote}</span>
+            )}
+          </div>
+          <div className="md:hidden">{renderThemeSwitcher()}</div>
         </div>
 
         {/* Workspace Viewport */}
@@ -1258,10 +1324,10 @@ export default function App() {
 
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="text-xs font-medium text-slate-500">{t.kpi.collectedRevenue}</div>
-                  <div className="mt-2 text-2xl font-bold font-mono-num text-blue-700">
+                  <div className="mt-2 text-2xl font-bold font-mono-num text-brand">
                     {formatVnd(kpis.collectedRevenue, lang)}
                   </div>
-                  <div className="mt-1.5 text-xs text-amber-700 font-mono-num">
+                  <div className="mt-1.5 text-xs text-brand-secondary font-mono-num">
                     {formatVnd(kpis.pendingRevenue, lang)} {t.kpi.pendingOverdueSub}
                   </div>
                 </div>
@@ -1271,14 +1337,14 @@ export default function App() {
                   <div className="mt-2 text-2xl font-bold font-mono-num text-slate-900">
                     {formatVnd(kpis.totalPayroll, lang)}
                   </div>
-                  <div className="mt-1.5 text-xs text-slate-500 font-mono-num">
+                  <div className="mt-1.5 text-xs text-brand-secondary font-mono-num">
                     {kpis.unapprovedShifts} {t.kpi.unapprovedShiftsSub}
                   </div>
                 </div>
 
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="text-xs font-medium text-slate-500">{t.kpi.operationalAlerts}</div>
-                  <div className={`mt-2 text-2xl font-bold font-mono-num ${kpis.hwAlertsCount > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                  <div className={`mt-2 text-2xl font-bold font-mono-num ${kpis.hwAlertsCount > 0 ? 'text-brand-secondary' : 'text-brand'}`}>
                     {kpis.hwAlertsCount}
                   </div>
                   <div className="mt-1.5 text-xs text-slate-500 font-mono-num">
@@ -1292,6 +1358,7 @@ export default function App() {
                 students={filteredStudents}
                 tuitionPayments={filteredPayments}
                 timesheets={filteredTimesheets}
+                theme={theme}
                 t={t}
               />
 
@@ -1303,7 +1370,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('alerts')}
-                      className="text-xs font-medium text-blue-700 hover:underline cursor-pointer whitespace-nowrap"
+                      className="text-xs font-medium text-brand hover:underline cursor-pointer whitespace-nowrap"
                     >
                       {t.nav.alerts} →
                     </button>
@@ -1325,7 +1392,7 @@ export default function App() {
                           </div>
                           <span
                             className={`text-xs font-mono-num font-semibold whitespace-nowrap ${
-                              alert.severity === 'critical' ? 'text-red-600' : 'text-amber-700'
+                              alert.severity === 'critical' ? 'text-red-600' : 'text-brand-secondary'
                             }`}
                           >
                             {alert.consecutiveMissed} {t.alerts.missedSessionsUnit}
@@ -1343,7 +1410,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setActiveSection('tuition')}
-                        className="text-xs font-medium text-blue-700 hover:underline cursor-pointer whitespace-nowrap"
+                        className="text-xs font-medium text-brand hover:underline cursor-pointer whitespace-nowrap"
                       >
                         {t.actions.recordPayment} →
                       </button>
@@ -1394,7 +1461,7 @@ export default function App() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={t.filters.searchPlaceholder}
-                    className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                    className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus-brand"
                   />
                 </div>
                 <span className="text-xs font-mono-num text-slate-500">
@@ -1481,7 +1548,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => setModal({ type: 'student', student: stu })}
-                                    className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                    className="p-1.5 text-slate-500 hover-brand-soft rounded-md transition-colors cursor-pointer"
                                     aria-label={t.actions.edit}
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
@@ -1540,7 +1607,7 @@ export default function App() {
                         const enrolled = data.students.filter((s) => s.classId === cls.id && s.status !== 'left').length;
                         return (
                           <tr key={cls.id} className="hover:bg-slate-50/70 transition-colors">
-                            <td className="py-3 px-4 font-mono-num text-xs font-semibold text-blue-700 whitespace-nowrap">
+                            <td className="py-3 px-4 font-mono-num text-xs font-semibold text-brand whitespace-nowrap">
                               {cls.code}
                             </td>
                             <td className="py-3 px-4">
@@ -1899,7 +1966,7 @@ export default function App() {
                                     [ts.id]: { bonus: e.target.value, penalty: penaltyVal },
                                   }))
                                 }
-                                className="w-24 px-2 py-1 text-right text-xs font-mono-num border border-slate-200 rounded-md bg-white disabled:bg-slate-50 disabled:text-slate-500 focus:outline-none focus:border-blue-600"
+                                className="w-24 px-2 py-1 text-right text-xs font-mono-num border border-slate-200 rounded-md bg-white disabled:bg-slate-50 disabled:text-slate-500 focus-brand"
                               />
                             </td>
                             <td className="py-3 px-4 text-right">
@@ -1915,10 +1982,10 @@ export default function App() {
                                     [ts.id]: { bonus: bonusVal, penalty: e.target.value },
                                   }))
                                 }
-                                className="w-24 px-2 py-1 text-right text-xs font-mono-num border border-slate-200 rounded-md bg-white disabled:bg-slate-50 disabled:text-slate-500 focus:outline-none focus:border-blue-600"
+                                className="w-24 px-2 py-1 text-right text-xs font-mono-num border border-slate-200 rounded-md bg-white disabled:bg-slate-50 disabled:text-slate-500 focus-brand"
                               />
                             </td>
-                            <td className="py-3 px-4 text-right font-mono-num font-semibold text-blue-700 whitespace-nowrap">
+                            <td className="py-3 px-4 text-right font-mono-num font-semibold text-brand whitespace-nowrap">
                               {formatVnd(netPay, lang)}
                             </td>
                             <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -1927,7 +1994,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => handleSaveTimesheetRow(ts)}
-                                    className="px-2.5 py-1 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors cursor-pointer"
+                                    className="px-2.5 py-1 text-xs font-medium btn-brand rounded-md transition-colors cursor-pointer"
                                   >
                                     {t.actions.save}
                                   </button>
@@ -1974,6 +2041,7 @@ export default function App() {
             />
           )}
         </main>
+      </div>
       </div>
 
       {/* Modals */}

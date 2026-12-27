@@ -33,7 +33,7 @@ function ModalFrame({
 }
 
 const inputCls =
-  'w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600';
+  'w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white text-slate-900 focus-brand';
 const labelCls = 'block text-xs font-medium text-slate-700 mb-1';
 
 /* 1. Student Modal */
@@ -235,7 +235,7 @@ export function StudentModal({
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+            className="px-4 py-2 text-sm font-medium btn-brand disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
           >
             {t.actions.save}
           </button>
@@ -382,7 +382,7 @@ export function ClassModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer">
             {t.actions.cancel}
           </button>
-          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
+          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium btn-brand disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
             {t.actions.save}
           </button>
         </div>
@@ -496,7 +496,7 @@ export function TuitionModal({
 
         <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 flex items-center justify-between">
           <span className="text-xs font-medium text-slate-600">{t.modals.autoCalculatedTotal}</span>
-          <span className="text-lg font-semibold font-mono-num text-blue-700">{formatVnd(computedTotal, lang)}</span>
+          <span className="text-lg font-semibold font-mono-num text-brand">{formatVnd(computedTotal, lang)}</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -523,7 +523,7 @@ export function TuitionModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer">
             {t.actions.cancel}
           </button>
-          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
+          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium btn-brand disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
             {t.actions.save}
           </button>
         </div>
@@ -649,7 +649,7 @@ export function AttendanceModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer">
             {t.actions.cancel}
           </button>
-          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
+          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium btn-brand disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
             {t.actions.save}
           </button>
         </div>
@@ -784,7 +784,7 @@ export function TimesheetModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer">
             {t.actions.cancel}
           </button>
-          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
+          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium btn-brand disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
             {t.actions.save}
           </button>
         </div>
@@ -900,7 +900,7 @@ export function UploadAssignmentModal({
               <span className="text-xs text-slate-700 truncate">
                 {file ? file.name : t.assignments.dropFile}
               </span>
-              <Upload className="w-4 h-4 text-blue-700 shrink-0" />
+              <Upload className="w-4 h-4 text-brand shrink-0" />
               <input
                 type="file"
                 required
@@ -921,7 +921,7 @@ export function UploadAssignmentModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer">
             {t.actions.cancel}
           </button>
-          <button type="submit" disabled={uploading || !file} className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
+          <button type="submit" disabled={uploading || !file} className="px-4 py-2 text-sm font-medium btn-brand disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
             {t.actions.uploadMaterial}
           </button>
         </div>

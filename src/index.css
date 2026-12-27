@@ -5,11 +5,43 @@
     --font-display: 'Plus Jakarta Sans', 'Be Vietnam Pro', system-ui, sans-serif;
     --font-sans: 'Be Vietnam Pro', 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* Classic Navy Theme */
+    --bg-canvas: #f8f9fb;
+    --brand-primary-vivid: #1d4ed8;
+    --brand-primary: #1d4ed8;
+    --brand-primary-hover: #1e40af;
+    --brand-primary-text: #1d4ed8;
+    --brand-primary-soft: #eff6ff;
+    --brand-primary-soft-hover: #dbeafe;
+    --brand-primary-ring: rgba(29, 78, 216, 0.22);
+
+    --brand-secondary-vivid: #0284c7;
+    --brand-secondary-text: #b45309;
+    --brand-secondary-soft: #fffbeb;
+    --brand-secondary-border: #fde68a;
+  }
+
+  :root[data-theme='suti'] {
+    /* SuTi Brand Theme: Crisp White + Green Primary (#5FA542) + Orange Secondary (#F27F12) */
+    --bg-canvas: #f7faf6;
+    --brand-primary-vivid: #5fa542;
+    --brand-primary: #4b8a32;
+    --brand-primary-hover: #3e7428;
+    --brand-primary-text: #3b7423;
+    --brand-primary-soft: #edf7e8;
+    --brand-primary-soft-hover: #dcf0d3;
+    --brand-primary-ring: rgba(95, 165, 66, 0.28);
+
+    --brand-secondary-vivid: #f27f12;
+    --brand-secondary-text: #c25d06;
+    --brand-secondary-soft: #fff4e8;
+    --brand-secondary-border: #fed7aa;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #f8f9fb;
+    background-color: var(--bg-canvas);
     color: #111827;
   }
 
@@ -25,4 +57,84 @@
 .font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.bg-canvas {
+  background-color: var(--bg-canvas);
+}
+
+.btn-brand {
+  background-color: var(--brand-primary);
+  color: #ffffff;
+  border: 1px solid var(--brand-primary-vivid);
+}
+
+.btn-brand:hover:not(:disabled) {
+  background-color: var(--brand-primary-hover);
+}
+
+.btn-brand-soft {
+  background-color: var(--brand-primary-soft);
+  color: var(--brand-primary-text);
+}
+
+.btn-brand-soft:hover:not(:disabled) {
+  background-color: var(--brand-primary-soft-hover);
+}
+
+.btn-secondary-outline {
+  background-color: #ffffff;
+  color: var(--brand-secondary-text);
+  border: 1px solid var(--brand-secondary-border);
+}
+
+.btn-secondary-outline:hover:not(:disabled) {
+  background-color: var(--brand-secondary-soft);
+  border-color: var(--brand-secondary-vivid);
+}
+
+.bg-brand-mark {
+  background-color: var(--brand-primary-vivid);
+  color: #ffffff;
+}
+
+.bg-brand-soft {
+  background-color: var(--brand-primary-soft);
+}
+
+.text-brand {
+  color: var(--brand-primary-text);
+}
+
+.text-brand-vivid {
+  color: var(--brand-primary-vivid);
+}
+
+.text-brand-secondary {
+  color: var(--brand-secondary-text);
+}
+
+.text-brand-secondary-vivid {
+  color: var(--brand-secondary-vivid);
+}
+
+.hover-brand-soft:hover {
+  background-color: var(--brand-primary-soft);
+  color: var(--brand-primary-text);
+}
+
+.focus-brand:focus {
+  outline: none;
+  border-color: var(--brand-primary-vivid);
+  box-shadow: 0 0 0 2px var(--brand-primary-ring);
+}
+
+.brand-top-rule {
+  background: linear-gradient(
+    90deg,
+    var(--brand-primary-vivid) 0%,
+    var(--brand-primary-vivid) 74%,
+    var(--brand-secondary-vivid) 74%,
+    var(--brand-secondary-vivid) 100%
+  );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import Chart from 'chart.js/auto';
-import type { ClassItem, Division, Student, TimesheetItem, TuitionPayment } from '../types.ts';
+import type { AppTheme, ClassItem, Division, Student, TimesheetItem, TuitionPayment } from '../types.ts';
 import type { Translations } from '../i18n.ts';
 
 interface ChartsPanelProps {
@@ -8,6 +8,7 @@ interface ChartsPanelProps {
   students: Student[];
   tuitionPayments: TuitionPayment[];
   timesheets: TimesheetItem[];
+  theme: AppTheme;
   t: Translations;
 }
 
@@ -18,19 +19,35 @@ const DIVISION_ORDER: Division[] = [
   'english_1on1',
 ];
 
-const DIVISION_COLORS = ['#1D4ED8', '#0284C7', '#0F766E', '#4F46E5'];
+const THEME_PALETTES: Record<
+  AppTheme,
+  { barPrimary: string; barSecondary: string; doughnut: string[] }
+> = {
+  suti: {
+    barPrimary: '#5FA542',
+    barSecondary: '#F27F12',
+    doughnut: ['#5FA542', '#F27F12', '#3B7423', '#D97706'],
+  },
+  classic: {
+    barPrimary: '#1D4ED8',
+    barSecondary: '#94A3B8',
+    doughnut: ['#1D4ED8', '#0284C7', '#0F766E', '#4F46E5'],
+  },
+};
 
 export function ChartsPanel({
   classes,
   students,
   tuitionPayments,
   timesheets,
+  theme,
   t,
 }: ChartsPanelProps) {
   const barCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const doughnutCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    const palette = THEME_PALETTES[theme];
     const classMap = new Map(classes.map((c) => [c.id, c]));
     const labels = DIVISION_ORDER.map((d) => t.divisions[d]);
 
@@ -74,7 +91,7 @@ export function ChartsPanel({
             {
               label: t.charts.tuitionLabel,
               data: DIVISION_ORDER.map((d) => Math.round((tuitionByDiv.get(d) ?? 0) / 1000)),
-              backgroundColor: '#1D4ED8',
+              backgroundColor: palette.barPrimary,
               borderRadius: 4,
               barPercentage: 0.72,
               categoryPercentage: 0.65,
@@ -82,7 +99,7 @@ export function ChartsPanel({
             {
               label: t.charts.payrollLabel,
               data: DIVISION_ORDER.map((d) => Math.round((payrollByDiv.get(d) ?? 0) / 1000)),
-              backgroundColor: '#94A3B8',
+              backgroundColor: palette.barSecondary,
               borderRadius: 4,
               barPercentage: 0.72,
               categoryPercentage: 0.65,
@@ -141,7 +158,7 @@ export function ChartsPanel({
           datasets: [
             {
               data: counts,
-              backgroundColor: DIVISION_COLORS,
+              backgroundColor: palette.doughnut,
               borderColor: '#FFFFFF',
               borderWidth: 2,
               hoverOffset: 4,
@@ -177,7 +194,7 @@ export function ChartsPanel({
       barChart?.destroy();
       doughnutChart?.destroy();
     };
-  }, [classes, students, tuitionPayments, timesheets, t]);
+  }, [classes, students, tuitionPayments, timesheets, theme, t]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

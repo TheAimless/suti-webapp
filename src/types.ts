@@ -4,6 +4,7 @@ export type StudentStatus = 'active' | 'pending_leave' | 'left';
 export type PaymentStatus = 'paid' | 'pending' | 'overdue';
 export type AttendanceStatus = 'present' | 'excused' | 'unexcused';
 export type Language = 'vi' | 'en';
+export type AppTheme = 'suti' | 'classic';
 
 export interface Branch {
   id: number;
