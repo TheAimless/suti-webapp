@@ -1,11 +1,27 @@
-<div align="center">
+# SuTi Education — Internal Management System (`suti-webapp`)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Bilingual (**Vietnamese / English**) internal education management web application for **SuTi Education**, backed by **PostgreSQL (Drizzle ORM)**, **Firebase Authentication**, **Chart.js** analytics, and a secure assignment & worksheet file repository.
 
-  <h1>Built with AI Studio</h2>
+## Features
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **5 Role Views**: Manager (HQ), Branch Manager (branch-scoped), Assistant, Teacher, and Teaching Assistant (TA)
+- **4 Class Divisions & 4 Branches + HQ**: Math & Natural Sciences, Online English, Offline English, 1-on-1 English across Headquarters, Thanh Xuân (`TX`), Cầu Giấy (`CG`), Hà Đông (`HD`), and Bắc Từ Liêm (`BTL`)
+- **Instant Bilingual Switcher (`VI | EN`)**: Persisted in `localStorage`, translating navigation, filters, Chart.js graphs, tables, forms, modals, and toasts without reloading
+- **Tuition & 1-on-1 Session Tracking**: Auto-calculated payment totals (`fee × sessions × (1 - discount%)`), payment status confirmation, and automatic remaining session balance updates
+- **Operational Alerts & Attendance**: Automatic detection of students missing 2+ (Warning) or 3+ (Critical) consecutive homework sessions with real UTF-8 CSV export
+- **Timesheets & Payroll**: Inline editable Bonus (`Thưởng`) and Penalty (`Phạt`) fields with live Net Pay (`Thực lĩnh`) calculation and Manager approval
+- **Assignments & Worksheets Repository**: Upload `.docx`, `.doc`, `.pdf`, `.xlsx`, `.xls`, `.png`, `.jpg` (up to 15 MB) tagged by academic year, class, subject, grade, week/unit, and version
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Localhost Setup (Linux & Windows)
 
-</div>
+Requires **Node.js 24 LTS (or 22+)** and **Docker Desktop / Docker Engine**.
+
+1. Copy `.env.example` to `.env` and set `SQL_PASSWORD` and `SQL_ADMIN_PASSWORD`.
+2. **Linux**:
+   ```bash
+   chmod +x install-linux.sh
+   ./install-linux.sh
+   ```
+3. **Windows**:
+   Double-click `install-windows.bat` or run it from Command Prompt inside the project folder.
+4. Open `http://localhost:3000` (and verify database status at `http://localhost:3000/api/health`).

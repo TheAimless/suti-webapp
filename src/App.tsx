@@ -1,0 +1,1729 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Download,
+  FileText,
+  GraduationCap,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { auth, authFetch, logOut, signInWithGoogle } from './lib/firebase.ts';
+import { formatVnd, translations } from './i18n.ts';
+import { ChartsPanel } from './components/ChartsPanel.tsx';
+import { AssignmentsView } from './components/AssignmentsView.tsx';
+import {
+  AttendanceModal,
+  ClassModal,
+  StudentModal,
+  TimesheetModal,
+  TuitionModal,
+  UploadAssignmentModal,
+} from './components/Modals.tsx';
+import type {
+  AssignmentItem,
+  BootstrapPayload,
+  Division,
+  Language,
+  Role,
+  Student,
+  TimesheetItem,
+} from './types.ts';
+
+type SectionKey =
+  | 'overview'
+  | 'students'
+  | 'classes'
+  | 'tuition'
+  | 'alerts'
+  | 'payroll'
+  | 'assignments';
+
+type ModalState =
+  | { type: 'none' }
+  | { type: 'student'; student: Student | null }
+  | { type: 'class' }
+  | { type: 'tuition' }
+  | { type: 'attendance' }
+  | { type: 'timesheet' }
+  | { type: 'upload' };
+
+interface ToastMsg {
+  id: number;
+  text: string;
+  tone: 'success' | 'error';
+}
+
+const ROLE_VISIBLE_SECTIONS: Record<Role, SectionKey[]> = {
+  manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'payroll', 'assignments'],
+  branch_manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'payroll', 'assignments'],
+  assistant: ['overview', 'students', 'classes', 'alerts', 'payroll', 'assignments'],
+  teacher: ['overview', 'classes', 'alerts', 'payroll', 'assignments'],
+  ta: ['overview', 'classes', 'alerts', 'payroll', 'assignments'],
+};
+
+const ALL_ROLES: Role[] = ['manager', 'branch_manager', 'assistant', 'teacher', 'ta'];
+
+export default function App() {
+  const [lang, setLang] = useState<Language>(() => {
+    try {
+      return localStorage.getItem('suti_lang') === 'en' ? 'en' : 'vi';
+    } catch {
+      return 'vi';
+    }
+  });
+  const t = translations[lang];
+
+  const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+
+  const [data, setData] = useState<BootstrapPayload | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [activeSection, setActiveSection] = useState<SectionKey>('overview');
+  const [viewRole, setViewRole] = useState<Role>('manager');
+  const [yearFilter, setYearFilter] = useState<string>('all');
+  const [divisionFilter, setDivisionFilter] = useState<string>('all');
+  const [branchFilter, setBranchFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [alertsSubTab, setAlertsSubTab] = useState<'hw_alerts' | 'log'>('hw_alerts');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [modal, setModal] = useState<ModalState>({ type: 'none' });
+  const [toasts, setToasts] = useState<ToastMsg[]>([]);
+  const [timesheetEdits, setTimesheetEdits] = useState<Record<number, { bonus: string; penalty: string }>>({});
+
+  const pushToast = useCallback((text: string, tone: 'success' | 'error' = 'success') => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setToasts((prev) => [...prev, { id, text, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 3600);
+  }, []);
+
+  const switchLang = (next: Language) => {
+    setLang(next);
+    try {
+      localStorage.setItem('suti_lang', next);
+    } catch {
+      // Ignore storage errors in restricted iframes
+    }
+    document.documentElement.lang = next;
+  };
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFbUser(user);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  const fetchBootstrap = useCallback(async () => {
+    setLoadingData(true);
+    setLoadError(null);
+    try {
+      const res = await authFetch('/api/bootstrap');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to load workspace data.');
+      }
+      const payload: BootstrapPayload = await res.json();
+      setData(payload);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unable to reach server.';
+      setLoadError(msg);
+    } finally {
+      setLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (fbUser) {
+      fetchBootstrap();
+    } else {
+      setData(null);
+    }
+  }, [fbUser, fetchBootstrap]);
+
+  // Adjust visible section when switching role
+  const allowedSections = ROLE_VISIBLE_SECTIONS[viewRole];
+  useEffect(() => {
+    if (!allowedSections.includes(activeSection)) {
+      setActiveSection('overview');
+    }
+  }, [viewRole, allowedSections, activeSection]);
+
+  // Lock branch filter to Cau Giay (CG) when previewing as Branch Manager if currently "all"
+  useEffect(() => {
+    if (viewRole === 'branch_manager' && branchFilter === 'all' && data?.branches.length) {
+      const cg = data.branches.find((b) => b.code === 'CG') ?? data.branches.find((b) => b.code !== 'HQ');
+      if (cg) setBranchFilter(String(cg.id));
+    }
+  }, [viewRole, branchFilter, data?.branches]);
+
+  const handleSignIn = async () => {
+    setSigningIn(true);
+    try {
+      await signInWithGoogle();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Sign-in cancelled.';
+      pushToast(`${t.toasts.errorPrefix}${msg}`, 'error');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  // Lookup maps
+  const branchMap = useMemo(() => new Map((data?.branches ?? []).map((b) => [b.id, b])), [data?.branches]);
+  const staffMap = useMemo(() => new Map((data?.staff ?? []).map((s) => [s.id, s])), [data?.staff]);
+  const classMap = useMemo(() => new Map((data?.classes ?? []).map((c) => [c.id, c])), [data?.classes]);
+  const studentMap = useMemo(() => new Map((data?.students ?? []).map((s) => [s.id, s])), [data?.students]);
+
+  // Hierarchical Filtering (Year -> Division -> Branch)
+  const filteredClasses = useMemo(() => {
+    return (data?.classes ?? []).filter((c) => {
+      if (yearFilter !== 'all' && c.academicYear !== yearFilter) return false;
+      if (divisionFilter !== 'all' && c.division !== divisionFilter) return false;
+      if (branchFilter !== 'all' && String(c.branchId) !== branchFilter) return false;
+      return true;
+    });
+  }, [data?.classes, yearFilter, divisionFilter, branchFilter]);
+
+  const filteredClassIds = useMemo(() => new Set(filteredClasses.map((c) => c.id)), [filteredClasses]);
+
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (data?.students ?? []).filter((s) => {
+      if (yearFilter !== 'all' && s.academicYear !== yearFilter) return false;
+      if (branchFilter !== 'all' && String(s.branchId) !== branchFilter) return false;
+      if (divisionFilter !== 'all') {
+        const cls = s.classId ? classMap.get(s.classId) : undefined;
+        if (!cls || cls.division !== divisionFilter) return false;
+      }
+      if (q) {
+        const hit =
+          s.fullName.toLowerCase().includes(q) ||
+          s.studentCode.toLowerCase().includes(q) ||
+          (s.parentName ?? '').toLowerCase().includes(q) ||
+          (s.parentPhone ?? '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [data?.students, yearFilter, branchFilter, divisionFilter, searchQuery, classMap]);
+
+  const filteredStudentIds = useMemo(() => new Set(filteredStudents.map((s) => s.id)), [filteredStudents]);
+
+  const filteredPayments = useMemo(() => {
+    return (data?.tuitionPayments ?? []).filter((p) => {
+      if (divisionFilter !== 'all' || branchFilter !== 'all' || yearFilter !== 'all') {
+        if (p.classId && !filteredClassIds.has(p.classId)) return false;
+        if (!p.classId && !filteredStudentIds.has(p.studentId)) return false;
+      }
+      return true;
+    });
+  }, [data?.tuitionPayments, divisionFilter, branchFilter, yearFilter, filteredClassIds, filteredStudentIds]);
+
+  const filteredAlerts = useMemo(() => {
+    return (data?.homeworkAlerts ?? []).filter((a) => {
+      if (branchFilter !== 'all' && String(a.branchId) !== branchFilter) return false;
+      if (divisionFilter !== 'all' && a.division !== divisionFilter) return false;
+      return true;
+    });
+  }, [data?.homeworkAlerts, branchFilter, divisionFilter]);
+
+  const filteredAttendance = useMemo(() => {
+    return (data?.attendance ?? []).filter((rec) => {
+      if (divisionFilter !== 'all' || branchFilter !== 'all' || yearFilter !== 'all') {
+        return filteredClassIds.has(rec.classId);
+      }
+      return true;
+    });
+  }, [data?.attendance, divisionFilter, branchFilter, yearFilter, filteredClassIds]);
+
+  const filteredTimesheets = useMemo(() => {
+    return (data?.timesheets ?? []).filter((ts) => {
+      if (divisionFilter !== 'all') {
+        if (!ts.classId || !filteredClassIds.has(ts.classId)) return false;
+      }
+      if (branchFilter !== 'all') {
+        const cls = ts.classId ? classMap.get(ts.classId) : undefined;
+        const staffMember = staffMap.get(ts.userId);
+        const matchesClass = cls && String(cls.branchId) === branchFilter;
+        const matchesStaff = staffMember && String(staffMember.branchId) === branchFilter;
+        if (!matchesClass && !matchesStaff) return false;
+      }
+      return true;
+    });
+  }, [data?.timesheets, divisionFilter, branchFilter, filteredClassIds, classMap, staffMap]);
+
+  const filteredAssignments = useMemo(() => {
+    return (data?.assignments ?? []).filter((a) => {
+      if (yearFilter !== 'all' && a.academicYear !== yearFilter) return false;
+      if ((divisionFilter !== 'all' || branchFilter !== 'all') && a.classId) {
+        return filteredClassIds.has(a.classId);
+      }
+      return true;
+    });
+  }, [data?.assignments, yearFilter, divisionFilter, branchFilter, filteredClassIds]);
+
+  // KPI computations
+  const kpis = useMemo(() => {
+    const activeStudents = filteredStudents.filter((s) => s.status === 'active').length;
+    const pendingLeave = filteredStudents.filter((s) => s.status === 'pending_leave').length;
+    const lowSessionStudents = filteredStudents.filter((s) => s.status === 'active' && s.sessionsRemaining <= 3);
+    const collectedRevenue = filteredPayments
+      .filter((p) => p.status === 'paid')
+      .reduce((acc, p) => acc + p.totalAmount, 0);
+    const pendingRevenue = filteredPayments
+      .filter((p) => p.status !== 'paid')
+      .reduce((acc, p) => acc + p.totalAmount, 0);
+    const totalPayroll = filteredTimesheets.reduce(
+      (acc, ts) => acc + Math.max(0, ts.basePay + ts.bonus - ts.penalty),
+      0,
+    );
+    const unapprovedShifts = filteredTimesheets.filter((ts) => !ts.approved).length;
+
+    return {
+      activeStudents,
+      pendingLeave,
+      lowSessionStudents,
+      collectedRevenue,
+      pendingRevenue,
+      totalPayroll,
+      unapprovedShifts,
+      hwAlertsCount: filteredAlerts.length,
+    };
+  }, [filteredStudents, filteredPayments, filteredTimesheets, filteredAlerts]);
+
+  // API mutation handlers
+  const handleSaveStudent = async (payload: Record<string, unknown>, id?: number) => {
+    try {
+      const url = id ? `/api/students/${id}` : '/api/students';
+      const method = id ? 'PATCH' : 'POST';
+      const res = await authFetch(url, { method, body: JSON.stringify(payload) });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to save student');
+      }
+      await fetchBootstrap();
+      pushToast(t.toasts.studentSaved);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+      throw error;
+    }
+  };
+
+  const handleDeleteStudent = async (id: number) => {
+    try {
+      const res = await authFetch(`/api/students/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete student');
+      await fetchBootstrap();
+      pushToast(t.toasts.studentDeleted);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+    }
+  };
+
+  const handleCreateClass = async (payload: Record<string, unknown>) => {
+    try {
+      const res = await authFetch('/api/classes', { method: 'POST', body: JSON.stringify(payload) });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to create class');
+      }
+      await fetchBootstrap();
+      pushToast(t.toasts.classCreated);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+      throw error;
+    }
+  };
+
+  const handleCreateTuition = async (payload: Record<string, unknown>) => {
+    try {
+      const res = await authFetch('/api/tuition', { method: 'POST', body: JSON.stringify(payload) });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to record payment');
+      }
+      await fetchBootstrap();
+      pushToast(t.toasts.tuitionRecorded);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+      throw error;
+    }
+  };
+
+  const handleMarkPaid = async (id: number) => {
+    try {
+      const res = await authFetch(`/api/tuition/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'paid' }),
+      });
+      if (!res.ok) throw new Error('Failed to update status');
+      await fetchBootstrap();
+      pushToast(t.toasts.tuitionMarkedPaid);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+    }
+  };
+
+  const handleCreateAttendance = async (payload: Record<string, unknown>) => {
+    try {
+      const res = await authFetch('/api/attendance', { method: 'POST', body: JSON.stringify(payload) });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to save attendance');
+      }
+      await fetchBootstrap();
+      pushToast(t.toasts.attendanceSaved);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+      throw error;
+    }
+  };
+
+  const handleCreateTimesheet = async (payload: Record<string, unknown>) => {
+    try {
+      const res = await authFetch('/api/timesheets', { method: 'POST', body: JSON.stringify(payload) });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to save timesheet');
+      }
+      await fetchBootstrap();
+      pushToast(t.toasts.timesheetSaved);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+      throw error;
+    }
+  };
+
+  const handleSaveTimesheetRow = async (ts: TimesheetItem, overrideApproved?: boolean) => {
+    const edited = timesheetEdits[ts.id];
+    const bonus = edited !== undefined ? Number(edited.bonus || 0) : ts.bonus;
+    const penalty = edited !== undefined ? Number(edited.penalty || 0) : ts.penalty;
+    const approved = overrideApproved !== undefined ? overrideApproved : ts.approved;
+
+    try {
+      const res = await authFetch(`/api/timesheets/${ts.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ bonus, penalty, approved }),
+      });
+      if (!res.ok) throw new Error('Failed to update timesheet');
+      setTimesheetEdits((prev) => {
+        const copy = { ...prev };
+        delete copy[ts.id];
+        return copy;
+      });
+      await fetchBootstrap();
+      pushToast(t.toasts.timesheetUpdated);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+    }
+  };
+
+  const handleUploadAssignment = async (formData: FormData) => {
+    try {
+      const res = await authFetch('/api/assignments', {
+        method: 'POST',
+        body: formData,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Upload failed');
+      }
+      await fetchBootstrap();
+      pushToast(t.toasts.materialUploaded);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+      throw error;
+    }
+  };
+
+  const handleDownloadAssignment = async (item: AssignmentItem) => {
+    try {
+      const res = await authFetch(`/api/assignments/${item.id}/download`);
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.originalFilename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+    }
+  };
+
+  const handleDeleteAssignment = async (id: number) => {
+    try {
+      const res = await authFetch(`/api/assignments/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Delete failed');
+      await fetchBootstrap();
+      pushToast(t.toasts.materialDeleted);
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+    }
+  };
+
+  // Real CSV Export for Missing Homework Alerts (UTF-8 BOM for Vietnamese Excel compatibility)
+  const handleExportAlertsCsv = () => {
+    const headers =
+      lang === 'vi'
+        ? ['Ma HS', 'Ho ten', 'Lop', 'Chi nhanh', 'Phu huynh', 'SDT Phu huynh', 'So buoi thieu BTVN lien tiep', 'Buoi gan nhat', 'Muc canh bao']
+        : ['Student Code', 'Student Name', 'Class', 'Branch', 'Parent Name', 'Parent Phone', 'Consecutive Missed HW', 'Last Session', 'Severity'];
+
+    const escapeCsv = (val: string | number | null | undefined) => {
+      const str = String(val ?? '');
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const rows = filteredAlerts.map((a) => [
+      a.studentCode,
+      a.studentName,
+      a.className,
+      a.branchCode,
+      a.parentName ?? '',
+      a.parentPhone ?? '',
+      a.consecutiveMissed,
+      a.lastSessionDate,
+      a.severity === 'critical' ? t.alerts.critical : t.alerts.warning,
+    ]);
+
+    const csv = '\uFEFF' + [headers, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `suti-homework-alerts-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    pushToast(t.toasts.csvExported);
+  };
+
+  // Auth Loading Gate
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F8F9FB]">
+        <p className="text-sm text-slate-500">{t.empty.loading}</p>
+      </div>
+    );
+  }
+
+  // Sign-In Screen
+  if (!fbUser) {
+    return (
+      <div className="min-h-screen bg-[#F8F9FB] flex flex-col">
+        <header className="h-16 px-6 bg-white border-b border-slate-200 flex items-center justify-between">
+          <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
+            {t.brand}
+          </span>
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => switchLang('vi')}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                lang === 'vi' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              VI
+            </button>
+            <button
+              type="button"
+              onClick={() => switchLang('en')}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                lang === 'en' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              EN
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-8">
+            <div className="w-11 h-11 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center mb-5">
+              <GraduationCap className="w-6 h-6" />
+            </div>
+            <h1 className="text-xl font-bold text-slate-900 leading-snug">{t.signInTitle}</h1>
+            <p className="text-sm text-slate-600 mt-2 leading-relaxed">{t.signInSubtitle}</p>
+
+            <button
+              type="button"
+              onClick={handleSignIn}
+              disabled={signingIn}
+              className="mt-6 w-full py-2.5 px-4 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+            >
+              {signingIn ? t.signingIn : t.signInButton}
+            </button>
+
+            <div className="mt-6 pt-5 border-t border-slate-100 text-xs text-slate-500 flex flex-wrap gap-x-2 gap-y-1">
+              <span>{t.divisions.math_science}</span>
+              <span aria-hidden="true">·</span>
+              <span>{t.divisions.english_online}</span>
+              <span aria-hidden="true">·</span>
+              <span>{t.divisions.english_offline}</span>
+              <span aria-hidden="true">·</span>
+              <span>{t.divisions.english_1on1}</span>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const navItems: { key: SectionKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { key: 'overview', label: t.nav.overview, icon: LayoutDashboard },
+    { key: 'students', label: t.nav.students, icon: Users },
+    { key: 'classes', label: t.nav.classes, icon: BookOpen },
+    { key: 'tuition', label: t.nav.tuition, icon: CreditCard },
+    { key: 'alerts', label: t.nav.alerts, icon: AlertTriangle },
+    { key: 'payroll', label: t.nav.payroll, icon: Clock },
+    { key: 'assignments', label: t.nav.assignments, icon: FileText },
+  ];
+
+  const canManageAll = viewRole === 'manager' || viewRole === 'branch_manager';
+  const canEditStudents = canManageAll || viewRole === 'assistant';
+  const canApprovePayroll = canManageAll;
+
+  const primaryAction = () => {
+    if (activeSection === 'students' && canEditStudents) {
+      return (
+        <button
+          type="button"
+          onClick={() => setModal({ type: 'student', student: null })}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          {t.actions.addStudent}
+        </button>
+      );
+    }
+    if (activeSection === 'classes' && canManageAll) {
+      return (
+        <button
+          type="button"
+          onClick={() => setModal({ type: 'class' })}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          {t.actions.addClass}
+        </button>
+      );
+    }
+    if (activeSection === 'tuition' && canManageAll) {
+      return (
+        <button
+          type="button"
+          onClick={() => setModal({ type: 'tuition' })}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          {t.actions.recordPayment}
+        </button>
+      );
+    }
+    if (activeSection === 'alerts') {
+      return (
+        <button
+          type="button"
+          onClick={() => setModal({ type: 'attendance' })}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          {t.actions.logAttendance}
+        </button>
+      );
+    }
+    if (activeSection === 'payroll') {
+      return (
+        <button
+          type="button"
+          onClick={() => setModal({ type: 'timesheet' })}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          {t.actions.logTimesheet}
+        </button>
+      );
+    }
+    if (activeSection === 'assignments') {
+      return (
+        <button
+          type="button"
+          onClick={() => setModal({ type: 'upload' })}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          {t.actions.uploadMaterial}
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => fetchBootstrap()}
+        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+      >
+        <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`} />
+        {t.actions.refresh}
+      </button>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F8F9FB] flex">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Left Sidebar Navigation */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 lg:translate-x-0 lg:static ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0">
+              <GraduationCap className="w-4 h-4" />
+            </div>
+            <span className="text-base font-bold tracking-tight text-slate-900 truncate">
+              {t.brand}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="lg:hidden p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* 5-Role View Switcher */}
+        <div className="px-4 py-4 border-b border-slate-100">
+          <label className="block text-xs font-medium text-slate-500 mb-1.5">
+            {t.roleLabel}
+          </label>
+          <select
+            value={viewRole}
+            onChange={(e) => setViewRole(e.target.value as Role)}
+            className="w-full px-3 py-2 text-xs font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+          >
+            {ALL_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {t.roles[r]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          {navItems
+            .filter((item) => allowedSections.includes(item.key))
+            .map((item) => {
+              const Icon = item.icon;
+              const active = activeSection === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveSection(item.key);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-blue-50 text-blue-700'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-400'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.key === 'alerts' && kpis.hwAlertsCount > 0 && (
+                    <span className="text-xs font-mono-num font-semibold text-red-600">
+                      {kpis.hwAlertsCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+        </nav>
+
+        {/* User Footer */}
+        <div className="p-4 border-t border-slate-200">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 truncate">
+                {fbUser.displayName || data?.currentUser.fullName || fbUser.email}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">{fbUser.email}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => logOut()}
+              title={t.signOut}
+              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Header Bar */}
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 -ml-2 text-slate-500 hover:text-slate-900 cursor-pointer"
+              aria-label="Menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              <span className="text-slate-400 hidden sm:inline whitespace-nowrap">{t.brand}</span>
+              <span className="text-slate-300 hidden sm:inline">/</span>
+              <span className="font-semibold text-slate-900 truncate">{t.nav[activeSection]}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {/* Instant VI | EN Language Switcher */}
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => switchLang('vi')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  lang === 'vi' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                VI
+              </button>
+              <button
+                type="button"
+                onClick={() => switchLang('en')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  lang === 'en' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+            {primaryAction()}
+          </div>
+        </header>
+
+        {/* Hierarchical Filter Bar */}
+        <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
+          <select
+            value={yearFilter}
+            onChange={(e) => setYearFilter(e.target.value)}
+            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+          >
+            <option value="all">{t.filters.allYears}</option>
+            <option value="2025-2026">2025-2026</option>
+            <option value="2026-2027">2026-2027</option>
+          </select>
+
+          <select
+            value={divisionFilter}
+            onChange={(e) => setDivisionFilter(e.target.value)}
+            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+          >
+            <option value="all">{t.filters.allDivisions}</option>
+            <option value="math_science">{t.divisions.math_science}</option>
+            <option value="english_online">{t.divisions.english_online}</option>
+            <option value="english_offline">{t.divisions.english_offline}</option>
+            <option value="english_1on1">{t.divisions.english_1on1}</option>
+          </select>
+
+          <select
+            value={branchFilter}
+            onChange={(e) => setBranchFilter(e.target.value)}
+            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+          >
+            {viewRole !== 'branch_manager' && <option value="all">{t.filters.allBranches}</option>}
+            {(data?.branches ?? []).map((b) => (
+              <option key={b.id} value={b.id}>
+                {lang === 'vi' ? b.name : b.nameEn}
+              </option>
+            ))}
+          </select>
+
+          {viewRole === 'branch_manager' && (
+            <span className="text-xs text-slate-500">{t.filters.branchLockedNote}</span>
+          )}
+        </div>
+
+        {/* Workspace Viewport */}
+        <main className="flex-1 p-4 sm:p-6 max-w-[1400px] w-full mx-auto space-y-6">
+          {loadError && (
+            <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center justify-between gap-4">
+              <span className="text-sm text-red-700">{loadError}</span>
+              <button
+                type="button"
+                onClick={fetchBootstrap}
+                className="text-xs font-medium text-red-700 underline cursor-pointer"
+              >
+                {t.actions.refresh}
+              </button>
+            </div>
+          )}
+
+          {loadingData && !data ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="bg-white border border-slate-200 rounded-xl p-5 h-28 animate-pulse" />
+              ))}
+            </div>
+          ) : null}
+
+          {/* SECTION 1: OVERVIEW */}
+          {data && activeSection === 'overview' && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="text-xs font-medium text-slate-500">{t.kpi.activeStudents}</div>
+                  <div className="mt-2 text-2xl font-bold font-mono-num text-slate-900">
+                    {kpis.activeStudents}
+                  </div>
+                  <div className="mt-1.5 text-xs text-slate-500 font-mono-num">
+                    {kpis.pendingLeave} {t.kpi.pendingLeaveSub}
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="text-xs font-medium text-slate-500">{t.kpi.collectedRevenue}</div>
+                  <div className="mt-2 text-2xl font-bold font-mono-num text-blue-700">
+                    {formatVnd(kpis.collectedRevenue, lang)}
+                  </div>
+                  <div className="mt-1.5 text-xs text-amber-700 font-mono-num">
+                    {formatVnd(kpis.pendingRevenue, lang)} {t.kpi.pendingOverdueSub}
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="text-xs font-medium text-slate-500">{t.kpi.monthlyPayroll}</div>
+                  <div className="mt-2 text-2xl font-bold font-mono-num text-slate-900">
+                    {formatVnd(kpis.totalPayroll, lang)}
+                  </div>
+                  <div className="mt-1.5 text-xs text-slate-500 font-mono-num">
+                    {kpis.unapprovedShifts} {t.kpi.unapprovedShiftsSub}
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="text-xs font-medium text-slate-500">{t.kpi.operationalAlerts}</div>
+                  <div className={`mt-2 text-2xl font-bold font-mono-num ${kpis.hwAlertsCount > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                    {kpis.hwAlertsCount}
+                  </div>
+                  <div className="mt-1.5 text-xs text-slate-500 font-mono-num">
+                    {kpis.lowSessionStudents.length} {t.kpi.lowSessionsSub}
+                  </div>
+                </div>
+              </div>
+
+              <ChartsPanel
+                classes={filteredClasses}
+                students={filteredStudents}
+                tuitionPayments={filteredPayments}
+                timesheets={filteredTimesheets}
+                t={t}
+              />
+
+              {/* Actionable Operational Watchlist */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900">{t.tabs.hwAlerts}</h3>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('alerts')}
+                      className="text-xs font-medium text-blue-700 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      {t.nav.alerts} →
+                    </button>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {filteredAlerts.length === 0 ? (
+                      <p className="p-5 text-xs text-slate-500">{t.alerts.noAlerts}</p>
+                    ) : (
+                      filteredAlerts.slice(0, 5).map((alert) => (
+                        <div key={alert.studentId} className="px-5 py-3.5 flex items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-slate-900 truncate">
+                              {alert.studentName}{' '}
+                              <span className="text-xs font-mono-num text-slate-400">· {alert.studentCode}</span>
+                            </div>
+                            <div className="text-xs text-slate-500 mt-0.5 truncate">
+                              {alert.className} · {alert.parentPhone || '—'}
+                            </div>
+                          </div>
+                          <span
+                            className={`text-xs font-mono-num font-semibold whitespace-nowrap ${
+                              alert.severity === 'critical' ? 'text-red-600' : 'text-amber-700'
+                            }`}
+                          >
+                            {alert.consecutiveMissed} {t.alerts.missedSessionsUnit}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900">{t.alerts.lowSessionTitle}</h3>
+                    {canManageAll && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection('tuition')}
+                        className="text-xs font-medium text-blue-700 hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        {t.actions.recordPayment} →
+                      </button>
+                    )}
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {kpis.lowSessionStudents.length === 0 ? (
+                      <p className="p-5 text-xs text-slate-500">{t.alerts.noLowSessions}</p>
+                    ) : (
+                      kpis.lowSessionStudents.slice(0, 5).map((stu) => {
+                        const cls = stu.classId ? classMap.get(stu.classId) : undefined;
+                        return (
+                          <div key={stu.id} className="px-5 py-3.5 flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-slate-900 truncate">
+                                {stu.fullName}{' '}
+                                <span className="text-xs font-mono-num text-slate-400">· {stu.studentCode}</span>
+                              </div>
+                              <div className="text-xs text-slate-500 mt-0.5 truncate">
+                                {cls ? `${cls.code} · ${t.divisions[cls.division]}` : '—'}
+                              </div>
+                            </div>
+                            <span
+                              className={`text-xs font-mono-num font-semibold whitespace-nowrap ${
+                                stu.sessionsRemaining <= 2 ? 'text-red-600' : 'text-amber-700'
+                              }`}
+                            >
+                              {stu.sessionsRemaining} {t.alerts.sessionsRemainingUnit}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* SECTION 2: STUDENTS */}
+          {data && activeSection === 'students' && (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t.filters.searchPlaceholder}
+                    className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  />
+                </div>
+                <span className="text-xs font-mono-num text-slate-500">
+                  {filteredStudents.length} {t.charts.studentsUnit}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-4">{t.tables.studentCode}</th>
+                      <th className="py-3 px-4">{t.tables.studentName}</th>
+                      <th className="py-3 px-4">{t.tables.parentContact}</th>
+                      <th className="py-3 px-4">{t.tables.classDivision}</th>
+                      <th className="py-3 px-4">{t.tables.branch}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.sessionsLeft}</th>
+                      <th className="py-3 px-4">{t.tables.status}</th>
+                      {canEditStudents && <th className="py-3 px-4 text-right">{t.tables.actions}</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {filteredStudents.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-10 text-center text-xs text-slate-500">
+                          {t.empty.noRecords}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredStudents.map((stu) => {
+                        const cls = stu.classId ? classMap.get(stu.classId) : undefined;
+                        const br = stu.branchId ? branchMap.get(stu.branchId) : undefined;
+                        return (
+                          <tr key={stu.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3 px-4 font-mono-num text-xs font-medium text-slate-600 whitespace-nowrap">
+                              {stu.studentCode}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-medium text-slate-900">{stu.fullName}</div>
+                              <div className="text-xs text-slate-500">
+                                {stu.birthYear || '—'} · {stu.academicYear}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="text-slate-800">{stu.parentName || '—'}</div>
+                              <div className="text-xs font-mono-num text-slate-500">
+                                {stu.parentPhone || '—'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">
+                              {cls ? (
+                                <>
+                                  <div className="font-medium text-slate-800">{cls.code}</div>
+                                  <div className="text-xs text-slate-500">{t.divisions[cls.division]}</div>
+                                </>
+                              ) : (
+                                <span className="text-xs text-slate-400">—</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
+                              {br ? br.code : '—'}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-num font-semibold">
+                              <span className={stu.sessionsRemaining <= 3 ? 'text-red-600' : 'text-slate-900'}>
+                                {stu.sessionsRemaining}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap text-xs font-medium">
+                              <span
+                                className={
+                                  stu.status === 'active'
+                                    ? 'text-emerald-700'
+                                    : stu.status === 'pending_leave'
+                                      ? 'text-amber-700'
+                                      : 'text-slate-400'
+                                }
+                              >
+                                {t.studentStatuses[stu.status]}
+                              </span>
+                            </td>
+                            {canEditStudents && (
+                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setModal({ type: 'student', student: stu })}
+                                    className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                    aria-label={t.actions.edit}
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  {canManageAll && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteStudent(stu.id)}
+                                      className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                                      aria-label={t.actions.delete}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 3: CLASSES */}
+          {data && activeSection === 'classes' && (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-4">{t.tables.classCode}</th>
+                      <th className="py-3 px-4">{t.tables.className}</th>
+                      <th className="py-3 px-4">{t.tables.branch}</th>
+                      <th className="py-3 px-4">{t.tables.teacherTa}</th>
+                      <th className="py-3 px-4">{t.tables.schedule}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.feePerSession}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.enrolled}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {filteredClasses.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-10 text-center text-xs text-slate-500">
+                          {t.empty.noRecords}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredClasses.map((cls) => {
+                        const br = cls.branchId ? branchMap.get(cls.branchId) : undefined;
+                        const teacher = cls.teacherId ? staffMap.get(cls.teacherId) : undefined;
+                        const ta = cls.taId ? staffMap.get(cls.taId) : undefined;
+                        const enrolled = data.students.filter((s) => s.classId === cls.id && s.status !== 'left').length;
+                        return (
+                          <tr key={cls.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3 px-4 font-mono-num text-xs font-semibold text-blue-700 whitespace-nowrap">
+                              {cls.code}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-medium text-slate-900">{cls.name}</div>
+                              <div className="text-xs text-slate-500 mt-0.5">
+                                {t.divisions[cls.division]} · {cls.academicYear}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
+                              {br ? (lang === 'vi' ? br.name : br.nameEn) : '—'}
+                            </td>
+                            <td className="py-3 px-4 text-xs text-slate-700">
+                              <div>{teacher ? teacher.fullName : '—'}</div>
+                              {ta && <div className="text-slate-500 mt-0.5">TA: {ta.fullName}</div>}
+                            </td>
+                            <td className="py-3 px-4 text-xs text-slate-600">
+                              {cls.scheduleInfo || '—'}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-num text-slate-900 whitespace-nowrap">
+                              {formatVnd(cls.feePerSession, lang)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-num font-semibold text-slate-900">
+                              {enrolled}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 4: TUITION & FINANCE */}
+          {data && activeSection === 'tuition' && (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-4">{t.tables.studentName}</th>
+                      <th className="py-3 px-4">{t.tables.classDivision}</th>
+                      <th className="py-3 px-4">{t.tables.period}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.feePerSession}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.sessions}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.discount}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.totalAmount}</th>
+                      <th className="py-3 px-4">{t.tables.status}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.actions}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {filteredPayments.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-10 text-center text-xs text-slate-500">
+                          {t.empty.noRecords}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredPayments.map((p) => {
+                        const stu = studentMap.get(p.studentId);
+                        const cls = p.classId ? classMap.get(p.classId) : undefined;
+                        return (
+                          <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3 px-4">
+                              <div className="font-medium text-slate-900">{stu?.fullName ?? `#${p.studentId}`}</div>
+                              <div className="text-xs font-mono-num text-slate-500">{stu?.studentCode}</div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="text-slate-800">{cls?.code ?? '—'}</div>
+                              <div className="text-xs text-slate-500">
+                                {cls ? t.divisions[cls.division] : '—'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 font-mono-num text-xs text-slate-600 whitespace-nowrap">
+                              {p.periodStart || '—'}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-num text-xs text-slate-700 whitespace-nowrap">
+                              {formatVnd(p.feePerSession, lang)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-num text-slate-800">
+                              {p.sessionsCount}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-num text-xs text-slate-600">
+                              {p.discountPercent}%
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                              {formatVnd(p.totalAmount, lang)}
+                            </td>
+                            <td className="py-3 px-4 text-xs font-medium whitespace-nowrap">
+                              <span
+                                className={
+                                  p.status === 'paid'
+                                    ? 'text-emerald-700'
+                                    : p.status === 'overdue'
+                                      ? 'text-red-600'
+                                      : 'text-amber-700'
+                                }
+                              >
+                                {t.paymentStatuses[p.status]}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              {p.status !== 'paid' && canManageAll ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkPaid(p.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  {t.actions.markPaid}
+                                </button>
+                              ) : (
+                                <span className="text-xs text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 5: ATTENDANCE & OPERATIONAL ALERTS */}
+          {data && activeSection === 'alerts' && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
+                  <button
+                    type="button"
+                    onClick={() => setAlertsSubTab('hw_alerts')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      alertsSubTab === 'hw_alerts'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.tabs.hwAlerts} ({filteredAlerts.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAlertsSubTab('log')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      alertsSubTab === 'log'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.tabs.attendanceLog} ({filteredAttendance.length})
+                  </button>
+                </div>
+
+                {alertsSubTab === 'hw_alerts' && (
+                  <button
+                    type="button"
+                    onClick={handleExportAlertsCsv}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {t.actions.exportCsv}
+                  </button>
+                )}
+              </div>
+
+              {alertsSubTab === 'hw_alerts' ? (
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                          <th className="py-3 px-4">{t.tables.studentCode}</th>
+                          <th className="py-3 px-4">{t.tables.studentName}</th>
+                          <th className="py-3 px-4">{t.tables.classDivision}</th>
+                          <th className="py-3 px-4">{t.tables.parentContact}</th>
+                          <th className="py-3 px-4 text-right">{t.tables.consecutiveMissed}</th>
+                          <th className="py-3 px-4">{t.tables.lastSession}</th>
+                          <th className="py-3 px-4">{t.tables.severity}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-sm">
+                        {filteredAlerts.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-10 text-center text-xs text-slate-500">
+                              {t.alerts.noAlerts}
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredAlerts.map((alert) => (
+                            <tr key={alert.studentId} className="hover:bg-slate-50/70 transition-colors">
+                              <td className="py-3 px-4 font-mono-num text-xs text-slate-600">
+                                {alert.studentCode}
+                              </td>
+                              <td className="py-3 px-4 font-medium text-slate-900">{alert.studentName}</td>
+                              <td className="py-3 px-4 text-xs text-slate-700">
+                                {alert.className} · {alert.branchCode}
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="text-slate-800 text-xs">{alert.parentName || '—'}</div>
+                                <div className="text-xs font-mono-num text-slate-500">{alert.parentPhone || '—'}</div>
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono-num font-bold text-red-600">
+                                {alert.consecutiveMissed}
+                              </td>
+                              <td className="py-3 px-4 font-mono-num text-xs text-slate-600">
+                                {alert.lastSessionDate}
+                              </td>
+                              <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
+                                <span className={alert.severity === 'critical' ? 'text-red-600' : 'text-amber-700'}>
+                                  {alert.severity === 'critical' ? t.alerts.critical : t.alerts.warning}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                          <th className="py-3 px-4">{t.tables.sessionDate}</th>
+                          <th className="py-3 px-4">{t.tables.studentName}</th>
+                          <th className="py-3 px-4">{t.tables.classDivision}</th>
+                          <th className="py-3 px-4">{t.tables.attendance}</th>
+                          <th className="py-3 px-4">{t.tables.hwSubmitted}</th>
+                          <th className="py-3 px-4 text-right">{t.tables.scores}</th>
+                          <th className="py-3 px-4">{t.tables.notes}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-sm">
+                        {filteredAttendance.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-10 text-center text-xs text-slate-500">
+                              {t.empty.noRecords}
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredAttendance.map((rec) => {
+                            const stu = studentMap.get(rec.studentId);
+                            const cls = classMap.get(rec.classId);
+                            return (
+                              <tr key={rec.id} className="hover:bg-slate-50/70 transition-colors">
+                                <td className="py-3 px-4 font-mono-num text-xs text-slate-600 whitespace-nowrap">
+                                  {rec.sessionDate}
+                                </td>
+                                <td className="py-3 px-4 font-medium text-slate-900">
+                                  {stu?.fullName ?? `#${rec.studentId}`}
+                                </td>
+                                <td className="py-3 px-4 text-xs text-slate-700">{cls?.code ?? '—'}</td>
+                                <td className="py-3 px-4 text-xs font-medium">
+                                  <span
+                                    className={
+                                      rec.attendanceStatus === 'present'
+                                        ? 'text-emerald-700'
+                                        : rec.attendanceStatus === 'excused'
+                                          ? 'text-amber-700'
+                                          : 'text-red-600'
+                                    }
+                                  >
+                                    {t.attendanceStatuses[rec.attendanceStatus]}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-xs font-medium">
+                                  <span className={rec.hwSubmitted ? 'text-emerald-700' : 'text-red-600'}>
+                                    {rec.hwSubmitted ? t.modals.hwYes : t.modals.hwNo}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono-num text-xs text-slate-700 whitespace-nowrap">
+                                  {rec.hwScore !== null ? rec.hwScore : '—'} / {rec.testScore !== null ? rec.testScore : '—'}
+                                </td>
+                                <td className="py-3 px-4 text-xs text-slate-500 max-w-xs truncate">
+                                  {rec.notes || '—'}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SECTION 6: TIMESHEETS & PAYROLL (Inline Editable Bonus/Penalty + Auto Net Pay) */}
+          {data && activeSection === 'payroll' && (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-4">{t.tables.staffMember}</th>
+                      <th className="py-3 px-4">{t.tables.classDivision}</th>
+                      <th className="py-3 px-4">{t.tables.workDate}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.basePay}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.bonus} (₫)</th>
+                      <th className="py-3 px-4 text-right">{t.tables.penalty} (₫)</th>
+                      <th className="py-3 px-4 text-right">{t.tables.netPay}</th>
+                      <th className="py-3 px-4 text-right">{t.tables.approval}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {filteredTimesheets.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-10 text-center text-xs text-slate-500">
+                          {t.empty.noRecords}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredTimesheets.map((ts) => {
+                        const staffMember = staffMap.get(ts.userId);
+                        const cls = ts.classId ? classMap.get(ts.classId) : undefined;
+                        const edited = timesheetEdits[ts.id];
+                        const bonusVal = edited !== undefined ? edited.bonus : String(ts.bonus);
+                        const penaltyVal = edited !== undefined ? edited.penalty : String(ts.penalty);
+                        const netPay = Math.max(0, ts.basePay + Number(bonusVal || 0) - Number(penaltyVal || 0));
+                        const isDirty = edited !== undefined && (Number(bonusVal) !== ts.bonus || Number(penaltyVal) !== ts.penalty);
+
+                        return (
+                          <tr key={ts.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3 px-4">
+                              <div className="font-medium text-slate-900">{staffMember?.fullName ?? `#${ts.userId}`}</div>
+                              <div className="text-xs text-slate-500">
+                                {staffMember ? t.roles[staffMember.role] : '—'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="text-xs font-medium text-slate-800">{cls?.code ?? '—'}</div>
+                              <div className="text-xs text-slate-500 truncate max-w-[180px]">{ts.notes || '—'}</div>
+                            </td>
+                            <td className="py-3 px-4 font-mono-num text-xs text-slate-600 whitespace-nowrap">
+                              {ts.workDate} · {ts.durationMinutes}{t.modals.minutes}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-num text-xs text-slate-700 whitespace-nowrap">
+                              {formatVnd(ts.basePay, lang)}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <input
+                                type="number"
+                                min={0}
+                                step={10000}
+                                disabled={!canApprovePayroll}
+                                value={bonusVal}
+                                onChange={(e) =>
+                                  setTimesheetEdits((prev) => ({
+                                    ...prev,
+                                    [ts.id]: { bonus: e.target.value, penalty: penaltyVal },
+                                  }))
+                                }
+                                className="w-24 px-2 py-1 text-right text-xs font-mono-num border border-slate-200 rounded-md bg-white disabled:bg-slate-50 disabled:text-slate-500 focus:outline-none focus:border-blue-600"
+                              />
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <input
+                                type="number"
+                                min={0}
+                                step={10000}
+                                disabled={!canApprovePayroll}
+                                value={penaltyVal}
+                                onChange={(e) =>
+                                  setTimesheetEdits((prev) => ({
+                                    ...prev,
+                                    [ts.id]: { bonus: bonusVal, penalty: e.target.value },
+                                  }))
+                                }
+                                className="w-24 px-2 py-1 text-right text-xs font-mono-num border border-slate-200 rounded-md bg-white disabled:bg-slate-50 disabled:text-slate-500 focus:outline-none focus:border-blue-600"
+                              />
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-num font-semibold text-blue-700 whitespace-nowrap">
+                              {formatVnd(netPay, lang)}
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                {isDirty && canApprovePayroll && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveTimesheetRow(ts)}
+                                    className="px-2.5 py-1 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors cursor-pointer"
+                                  >
+                                    {t.actions.save}
+                                  </button>
+                                )}
+                                {ts.approved ? (
+                                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    {t.actions.approved}
+                                  </span>
+                                ) : canApprovePayroll ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveTimesheetRow(ts, true)}
+                                    className="px-2.5 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md transition-colors cursor-pointer"
+                                  >
+                                    {t.actions.approve}
+                                  </button>
+                                ) : (
+                                  <span className="text-xs text-amber-700">{t.paymentStatuses.pending}</span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 7: ASSIGNMENTS & TEACHING MATERIALS */}
+          {data && activeSection === 'assignments' && (
+            <AssignmentsView
+              assignments={filteredAssignments}
+              classes={data.classes}
+              staff={data.staff}
+              canDelete={canManageAll}
+              t={t}
+              onOpenUpload={() => setModal({ type: 'upload' })}
+              onDownload={handleDownloadAssignment}
+              onDelete={handleDeleteAssignment}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Modals */}
+      {data && modal.type === 'student' && (
+        <StudentModal
+          student={modal.student}
+          classes={data.classes}
+          branches={data.branches}
+          lang={lang}
+          t={t}
+          onClose={() => setModal({ type: 'none' })}
+          onSubmit={handleSaveStudent}
+        />
+      )}
+      {data && modal.type === 'class' && (
+        <ClassModal
+          branches={data.branches}
+          staff={data.staff}
+          lang={lang}
+          t={t}
+          onClose={() => setModal({ type: 'none' })}
+          onSubmit={handleCreateClass}
+        />
+      )}
+      {data && modal.type === 'tuition' && (
+        <TuitionModal
+          students={data.students}
+          classes={data.classes}
+          lang={lang}
+          t={t}
+          onClose={() => setModal({ type: 'none' })}
+          onSubmit={handleCreateTuition}
+        />
+      )}
+      {data && modal.type === 'attendance' && (
+        <AttendanceModal
+          students={data.students}
+          classes={data.classes}
+          t={t}
+          onClose={() => setModal({ type: 'none' })}
+          onSubmit={handleCreateAttendance}
+        />
+      )}
+      {data && modal.type === 'timesheet' && (
+        <TimesheetModal
+          staff={data.staff}
+          classes={data.classes}
+          students={data.students}
+          t={t}
+          onClose={() => setModal({ type: 'none' })}
+          onSubmit={handleCreateTimesheet}
+        />
+      )}
+      {data && modal.type === 'upload' && (
+        <UploadAssignmentModal
+          classes={data.classes}
+          t={t}
+          onClose={() => setModal({ type: 'none' })}
+          onSubmit={handleUploadAssignment}
+        />
+      )}
+
+      {/* Toast Notifications */}
+      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`px-4 py-3 rounded-lg border text-xs font-medium shadow-md ${
+              toast.tone === 'error'
+                ? 'bg-red-50 border-red-200 text-red-800'
+                : 'bg-slate-900 border-slate-800 text-white'
+            }`}
+          >
+            {toast.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "SuTi Education — Internal Management System",
+  "description": "Bilingual (VI/EN) internal education center management platform for SuTi Education with PostgreSQL persistence, role-based views across 5 roles and 4 branches, student & class records, tuition & 1-on-1 session tracking, homework alerts, payroll timesheets, and assignment file management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

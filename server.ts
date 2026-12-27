@@ -1,0 +1,542 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'fs';
+import multer from 'multer';
+import path from 'path';
+import crypto from 'crypto';
+import { fileURLToPath } from 'url';
+import { createServer as createViteServer } from 'vite';
+import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  checkDatabaseHealth,
+  createAssignment,
+  createAttendanceRecord,
+  createClass,
+  createStudent,
+  createTimesheet,
+  createTuitionPayment,
+  deleteAssignment,
+  deleteStudent,
+  getAssignmentById,
+  getBootstrapData,
+  getOrCreateUser,
+  updateStudent,
+  updateTimesheet,
+  updateTuitionPaymentStatus,
+} from './src/db/repository.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+
+const uploadDir = path.resolve(__dirname, 'uploads');
+fs.mkdirSync(uploadDir, { recursive: true });
+
+const allowedExt = new Set([
+  '.docx',
+  '.doc',
+  '.pdf',
+  '.xlsx',
+  '.xls',
+  '.png',
+  '.jpg',
+  '.jpeg',
+]);
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, uploadDir),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const safeName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+    cb(null, safeName);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (allowedExt.has(ext)) {
+      cb(null, true);
+      return;
+    }
+    cb(new Error(`Unsupported file format: ${ext}. Allowed: .docx, .pdf, .xlsx, .png, .jpg`));
+  },
+});
+
+const VALID_DIVISIONS = new Set(['math_science', 'english_online', 'english_offline', 'english_1on1']);
+const VALID_STUDENT_STATUS = new Set(['active', 'pending_leave', 'left']);
+const VALID_PAYMENT_STATUS = new Set(['paid', 'pending', 'overdue']);
+const VALID_ATTENDANCE_STATUS = new Set(['present', 'excused', 'unexcused']);
+
+function parsePositiveInt(val: unknown): number | null {
+  const num = Number(val);
+  if (!Number.isInteger(num) || num <= 0) return null;
+  return num;
+}
+
+function getSafeUploadPath(storedFilename: string): string | null {
+  const baseName = path.basename(storedFilename);
+  const resolved = path.resolve(uploadDir, baseName);
+  if (!resolved.startsWith(uploadDir + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
+async function resolveCurrentUser(req: AuthRequest) {
+  const uid = req.user!.uid;
+  const email = req.user!.email ?? `${uid}@suti.edu.vn`;
+  const displayName = typeof req.user!.name === 'string' ? req.user!.name : undefined;
+  return getOrCreateUser(uid, email, displayName);
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+
+  // Health check endpoint (lazy DB check only when requested; never on startup)
+  app.get('/api/health', async (_req, res) => {
+    const healthy = await checkDatabaseHealth();
+    if (healthy) {
+      res.json({ status: 'ok', database: 'connected' });
+    } else {
+      res.status(503).json({ status: 'error', database: 'unavailable' });
+    }
+  });
+
+  // Protected bootstrap payload
+  app.get('/api/bootstrap', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const currentUser = await resolveCurrentUser(req);
+      const payload = await getBootstrapData(currentUser);
+      res.json(payload);
+    } catch (error) {
+      console.error('GET /api/bootstrap failed:', error);
+      res.status(500).json({ error: 'Unable to load workspace data.' });
+    }
+  });
+
+  // Students CRUD
+  app.post('/api/students', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const currentUser = await resolveCurrentUser(req);
+      const {
+        studentCode,
+        fullName,
+        birthYear,
+        parentName,
+        parentFb,
+        parentPhone,
+        parentEmail,
+        academicYear,
+        classId,
+        branchId,
+        startDate,
+        status,
+        sessionsRemaining,
+        curriculumNotes,
+      } = req.body ?? {};
+
+      if (typeof studentCode !== 'string' || !studentCode.trim() || typeof fullName !== 'string' || !fullName.trim()) {
+        res.status(400).json({ error: 'Student code and full name are required.' });
+        return;
+      }
+
+      const safeStatus = typeof status === 'string' && VALID_STUDENT_STATUS.has(status) ? status : 'active';
+      const scopedBranchId =
+        currentUser.role === 'branch_manager' && currentUser.branchId
+          ? currentUser.branchId
+          : parsePositiveInt(branchId);
+
+      const created = await createStudent({
+        studentCode,
+        fullName,
+        birthYear: birthYear ? Number(birthYear) : null,
+        parentName,
+        parentFb,
+        parentPhone,
+        parentEmail,
+        academicYear,
+        classId: parsePositiveInt(classId),
+        branchId: scopedBranchId,
+        startDate,
+        status: safeStatus,
+        sessionsRemaining: Number(sessionsRemaining || 0),
+        curriculumNotes,
+      });
+
+      res.status(201).json(created);
+    } catch (error) {
+      console.error('POST /api/students failed:', error);
+      res.status(500).json({ error: 'Unable to create student record.' });
+    }
+  });
+
+  app.patch('/api/students/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await resolveCurrentUser(req);
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Invalid student ID.' });
+        return;
+      }
+
+      const body = req.body ?? {};
+      const patch: Record<string, unknown> = {};
+      if (typeof body.fullName === 'string' && body.fullName.trim()) patch.fullName = body.fullName.trim();
+      if (body.birthYear !== undefined) patch.birthYear = body.birthYear ? Number(body.birthYear) : null;
+      if (body.parentName !== undefined) patch.parentName = body.parentName ? String(body.parentName).trim() : null;
+      if (body.parentFb !== undefined) patch.parentFb = body.parentFb ? String(body.parentFb).trim() : null;
+      if (body.parentPhone !== undefined) patch.parentPhone = body.parentPhone ? String(body.parentPhone).trim() : null;
+      if (body.parentEmail !== undefined) patch.parentEmail = body.parentEmail ? String(body.parentEmail).trim() : null;
+      if (typeof body.academicYear === 'string' && body.academicYear.trim()) patch.academicYear = body.academicYear.trim();
+      if (body.classId !== undefined) patch.classId = parsePositiveInt(body.classId);
+      if (body.branchId !== undefined) patch.branchId = parsePositiveInt(body.branchId);
+      if (typeof body.status === 'string' && VALID_STUDENT_STATUS.has(body.status)) patch.status = body.status;
+      if (body.leaveDate !== undefined) patch.leaveDate = body.leaveDate ? String(body.leaveDate) : null;
+      if (body.sessionsRemaining !== undefined) patch.sessionsRemaining = Math.max(0, Math.round(Number(body.sessionsRemaining)));
+      if (body.curriculumNotes !== undefined) patch.curriculumNotes = body.curriculumNotes ? String(body.curriculumNotes).trim() : null;
+
+      const updated = await updateStudent(id, patch);
+      if (!updated) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error('PATCH /api/students/:id failed:', error);
+      res.status(500).json({ error: 'Unable to update student record.' });
+    }
+  });
+
+  app.delete('/api/students/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const currentUser = await resolveCurrentUser(req);
+      if (currentUser.role !== 'manager' && currentUser.role !== 'branch_manager') {
+        res.status(403).json({ error: 'Forbidden: Manager role required.' });
+        return;
+      }
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Invalid student ID.' });
+        return;
+      }
+      const deleted = await deleteStudent(id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+      res.json({ deletedId: id });
+    } catch (error) {
+      console.error('DELETE /api/students/:id failed:', error);
+      res.status(500).json({ error: 'Unable to delete student.' });
+    }
+  });
+
+  // Classes CRUD
+  app.post('/api/classes', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const currentUser = await resolveCurrentUser(req);
+      const { code, name, academicYear, division, branchId, teacherId, taId, scheduleInfo, feePerSession, openingDate } = req.body ?? {};
+      if (typeof code !== 'string' || !code.trim() || typeof name !== 'string' || !name.trim()) {
+        res.status(400).json({ error: 'Class code and name are required.' });
+        return;
+      }
+      if (typeof division !== 'string' || !VALID_DIVISIONS.has(division)) {
+        res.status(400).json({ error: 'Invalid class division.' });
+        return;
+      }
+
+      const scopedBranchId =
+        currentUser.role === 'branch_manager' && currentUser.branchId
+          ? currentUser.branchId
+          : parsePositiveInt(branchId);
+
+      const created = await createClass({
+        code,
+        name,
+        academicYear: typeof academicYear === 'string' && academicYear.trim() ? academicYear : '2025-2026',
+        division,
+        branchId: scopedBranchId,
+        teacherId: parsePositiveInt(teacherId),
+        taId: parsePositiveInt(taId),
+        scheduleInfo,
+        feePerSession: Number(feePerSession || 250000),
+        openingDate,
+      });
+
+      res.status(201).json(created);
+    } catch (error) {
+      console.error('POST /api/classes failed:', error);
+      res.status(500).json({ error: 'Unable to create class.' });
+    }
+  });
+
+  // Tuition Payments
+  app.post('/api/tuition', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await resolveCurrentUser(req);
+      const { studentId, classId, feePerSession, sessionsCount, discountPercent, status, periodStart, paymentNotes } = req.body ?? {};
+      const validStudentId = parsePositiveInt(studentId);
+      if (!validStudentId || Number(feePerSession) <= 0 || Number(sessionsCount) <= 0) {
+        res.status(400).json({ error: 'Valid student, session fee, and session count are required.' });
+        return;
+      }
+      const safeStatus = typeof status === 'string' && VALID_PAYMENT_STATUS.has(status) ? status : 'paid';
+
+      const created = await createTuitionPayment({
+        studentId: validStudentId,
+        classId: parsePositiveInt(classId),
+        feePerSession: Number(feePerSession),
+        sessionsCount: Number(sessionsCount),
+        discountPercent: Number(discountPercent || 0),
+        status: safeStatus,
+        periodStart,
+        paymentNotes,
+      });
+      res.status(201).json(created);
+    } catch (error) {
+      console.error('POST /api/tuition failed:', error);
+      res.status(500).json({ error: 'Unable to record tuition payment.' });
+    }
+  });
+
+  app.patch('/api/tuition/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await resolveCurrentUser(req);
+      const id = parsePositiveInt(req.params.id);
+      const { status } = req.body ?? {};
+      if (!id || typeof status !== 'string' || !VALID_PAYMENT_STATUS.has(status)) {
+        res.status(400).json({ error: 'Valid payment ID and status are required.' });
+        return;
+      }
+      const updated = await updateTuitionPaymentStatus(id, status);
+      if (!updated) {
+        res.status(404).json({ error: 'Payment record not found.' });
+        return;
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error('PATCH /api/tuition/:id failed:', error);
+      res.status(500).json({ error: 'Unable to update payment status.' });
+    }
+  });
+
+  // Attendance & Homework
+  app.post('/api/attendance', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const currentUser = await resolveCurrentUser(req);
+      const { studentId, classId, sessionDate, attendanceStatus, hwSubmitted, hwScore, testScore, notes } = req.body ?? {};
+      const validStudentId = parsePositiveInt(studentId);
+      const validClassId = parsePositiveInt(classId);
+      if (!validStudentId || !validClassId || typeof sessionDate !== 'string' || !sessionDate.trim()) {
+        res.status(400).json({ error: 'Student, class, and session date are required.' });
+        return;
+      }
+      if (typeof attendanceStatus !== 'string' || !VALID_ATTENDANCE_STATUS.has(attendanceStatus)) {
+        res.status(400).json({ error: 'Invalid attendance status.' });
+        return;
+      }
+
+      const created = await createAttendanceRecord({
+        studentId: validStudentId,
+        classId: validClassId,
+        sessionDate: sessionDate.trim(),
+        attendanceStatus,
+        hwSubmitted: Boolean(hwSubmitted),
+        hwScore: hwScore !== '' && hwScore !== null && hwScore !== undefined ? Number(hwScore) : null,
+        testScore: testScore !== '' && testScore !== null && testScore !== undefined ? Number(testScore) : null,
+        notes,
+        recordedBy: currentUser.id,
+      });
+      res.status(201).json(created);
+    } catch (error) {
+      console.error('POST /api/attendance failed:', error);
+      res.status(500).json({ error: 'Unable to save attendance & homework record.' });
+    }
+  });
+
+  // Timesheets & Payroll
+  app.post('/api/timesheets', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await resolveCurrentUser(req);
+      const { userId, classId, studentId, workDate, durationMinutes, basePay, bonus, penalty, notes } = req.body ?? {};
+      const validUserId = parsePositiveInt(userId);
+      if (!validUserId || typeof workDate !== 'string' || !workDate.trim()) {
+        res.status(400).json({ error: 'Staff member and work date are required.' });
+        return;
+      }
+
+      const created = await createTimesheet({
+        userId: validUserId,
+        classId: parsePositiveInt(classId),
+        studentId: parsePositiveInt(studentId),
+        workDate: workDate.trim(),
+        durationMinutes: Number(durationMinutes || 90),
+        basePay: Number(basePay || 0),
+        bonus: Number(bonus || 0),
+        penalty: Number(penalty || 0),
+        notes,
+      });
+      res.status(201).json(created);
+    } catch (error) {
+      console.error('POST /api/timesheets failed:', error);
+      res.status(500).json({ error: 'Unable to create timesheet entry.' });
+    }
+  });
+
+  app.patch('/api/timesheets/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await resolveCurrentUser(req);
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Invalid timesheet ID.' });
+        return;
+      }
+
+      const { bonus, penalty, basePay, approved, notes } = req.body ?? {};
+      const updated = await updateTimesheet(id, {
+        bonus: bonus !== undefined ? Number(bonus) : undefined,
+        penalty: penalty !== undefined ? Number(penalty) : undefined,
+        basePay: basePay !== undefined ? Number(basePay) : undefined,
+        approved: approved !== undefined ? Boolean(approved) : undefined,
+        notes: notes !== undefined ? String(notes) : undefined,
+      });
+
+      if (!updated) {
+        res.status(404).json({ error: 'Timesheet entry not found.' });
+        return;
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error('PATCH /api/timesheets/:id failed:', error);
+      res.status(500).json({ error: 'Unable to update timesheet entry.' });
+    }
+  });
+
+  // Assignments & Teaching Materials File Uploads
+  app.post('/api/assignments', requireAuth, (req: AuthRequest, res) => {
+    upload.single('file')(req, res, async (uploadErr) => {
+      if (uploadErr) {
+        res.status(400).json({ error: uploadErr.message || 'File upload failed.' });
+        return;
+      }
+      if (!req.file) {
+        res.status(400).json({ error: 'Please select a file to upload.' });
+        return;
+      }
+
+      try {
+        const currentUser = await resolveCurrentUser(req);
+        const { classId, title, academicYear, subjectTag, gradeTag, weekUnit, version, lessonDate } = req.body ?? {};
+
+        const created = await createAssignment({
+          classId: parsePositiveInt(classId),
+          uploadedBy: currentUser.id,
+          title: typeof title === 'string' && title.trim() ? title : req.file.originalname,
+          academicYear: typeof academicYear === 'string' && academicYear.trim() ? academicYear : '2025-2026',
+          subjectTag: typeof subjectTag === 'string' ? subjectTag : null,
+          gradeTag: typeof gradeTag === 'string' ? gradeTag : null,
+          weekUnit: typeof weekUnit === 'string' ? weekUnit : null,
+          version: typeof version === 'string' && version.trim() ? version : 'v1',
+          lessonDate: typeof lessonDate === 'string' && lessonDate.trim() ? lessonDate : null,
+          originalFilename: req.file.originalname,
+          storedFilename: req.file.filename,
+          mimeType: req.file.mimetype,
+          fileSizeBytes: req.file.size,
+        });
+
+        res.status(201).json(created);
+      } catch (error) {
+        console.error('POST /api/assignments failed:', error);
+        const safePath = getSafeUploadPath(req.file.filename);
+        if (safePath && fs.existsSync(safePath)) {
+          fs.unlinkSync(safePath);
+        }
+        res.status(500).json({ error: 'Unable to save assignment metadata.' });
+      }
+    });
+  });
+
+  app.get('/api/assignments/:id/download', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await resolveCurrentUser(req);
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Invalid assignment ID.' });
+        return;
+      }
+
+      const record = await getAssignmentById(id);
+      if (!record) {
+        res.status(404).json({ error: 'Assignment not found.' });
+        return;
+      }
+
+      const safePath = getSafeUploadPath(record.storedFilename);
+      if (!safePath || !fs.existsSync(safePath)) {
+        res.status(404).json({ error: 'File no longer exists on storage.' });
+        return;
+      }
+
+      res.download(safePath, path.basename(record.originalFilename));
+    } catch (error) {
+      console.error('GET /api/assignments/:id/download failed:', error);
+      res.status(500).json({ error: 'Unable to download assignment.' });
+    }
+  });
+
+  app.delete('/api/assignments/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await resolveCurrentUser(req);
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Invalid assignment ID.' });
+        return;
+      }
+
+      const deleted = await deleteAssignment(id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Assignment not found.' });
+        return;
+      }
+
+      const safePath = getSafeUploadPath(deleted.storedFilename);
+      if (safePath && fs.existsSync(safePath)) {
+        fs.unlinkSync(safePath);
+      }
+
+      res.json({ deletedId: id });
+    } catch (error) {
+      console.error('DELETE /api/assignments/:id failed:', error);
+      res.status(500).json({ error: 'Unable to delete assignment.' });
+    }
+  });
+
+  if (isProduction) {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`SuTi Education server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
+});

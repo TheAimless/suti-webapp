@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: suti_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SQL_USER:-suti_admin}
+      POSTGRES_PASSWORD: ${SQL_PASSWORD:?Set SQL_PASSWORD in .env}
+      POSTGRES_DB: ${SQL_DB_NAME:-suti_db}
+    ports:
+      - "${SQL_PORT:-5432}:5432"
+    volumes:
+      - suti_pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+volumes:
+  suti_pgdata:
