@@ -30,8 +30,6 @@ export async function ensureSeedData(): Promise<void> {
       .values([
         { code: 'HQ', name: 'Hội sở (Headquarters)', nameEn: 'Headquarters (HQ)' },
         { code: 'TX', name: 'CN Thanh Xuân', nameEn: 'Thanh Xuan Branch' },
-        { code: 'CG', name: 'CN Cầu Giấy', nameEn: 'Cau Giay Branch' },
-        { code: 'HD', name: 'CN Hà Đông', nameEn: 'Ha Dong Branch' },
         { code: 'BTL', name: 'CN Bắc Từ Liêm', nameEn: 'Bac Tu Liem Branch' },
       ])
       .onConflictDoNothing()
@@ -44,8 +42,6 @@ export async function ensureSeedData(): Promise<void> {
     const branchByCode = new Map(allBranches.map((b) => [b.code, b.id]));
     const hqId = branchByCode.get('HQ')!;
     const txId = branchByCode.get('TX')!;
-    const cgId = branchByCode.get('CG')!;
-    const hdId = branchByCode.get('HD')!;
     const btlId = branchByCode.get('BTL')!;
 
     const existingUsers = await db.select().from(users);
@@ -63,11 +59,11 @@ export async function ensureSeedData(): Promise<void> {
             baseSessionRate: 0,
           },
           {
-            uid: 'seed_bm_cg',
+            uid: 'seed_bm_tx',
             fullName: 'Trần Minh Đức',
             email: 'duc.tran@suti.edu.vn',
             role: 'branch_manager',
-            branchId: cgId,
+            branchId: txId,
             startDate: '2024-01-15',
             baseSessionRate: 0,
           },
@@ -94,7 +90,7 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Vũ Mai Linh',
             email: 'linh.vu@suti.edu.vn',
             role: 'teacher',
-            branchId: cgId,
+            branchId: btlId,
             startDate: '2024-02-20',
             baseSessionRate: 420000,
           },
@@ -103,7 +99,7 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Đỗ Gia Huy',
             email: 'huy.do@suti.edu.vn',
             role: 'ta',
-            branchId: hdId,
+            branchId: txId,
             startDate: '2024-09-01',
             baseSessionRate: 220000,
           },
@@ -144,11 +140,11 @@ export async function ensureSeedData(): Promise<void> {
             status: 'active',
           },
           {
-            code: 'KHTN8-HD01',
-            name: 'Khoa học Tự nhiên 8 (HĐ)',
+            code: 'KHTN8-BTL01',
+            name: 'Khoa học Tự nhiên 8 (BTL)',
             academicYear: '2025-2026',
             division: 'math_science',
-            branchId: hdId,
+            branchId: btlId,
             teacherId: tMath,
             taId: ta1,
             scheduleInfo: 'T4 & CN • 17:30 - 19:00',
@@ -170,11 +166,11 @@ export async function ensureSeedData(): Promise<void> {
             status: 'active',
           },
           {
-            code: 'ENG-OFF-CG01',
-            name: 'Tiếng Anh Học Thuật Lớp 7 (CG)',
+            code: 'ENG-OFF-TX01',
+            name: 'Tiếng Anh Học Thuật Lớp 7 (TX)',
             academicYear: '2025-2026',
             division: 'english_offline',
-            branchId: cgId,
+            branchId: txId,
             teacherId: tEng,
             taId: ta2,
             scheduleInfo: 'T3 & T7 • 18:00 - 19:30',
@@ -196,11 +192,11 @@ export async function ensureSeedData(): Promise<void> {
             status: 'active',
           },
           {
-            code: '1ON1-HD02',
-            name: 'Tiếng Anh 1-1 Speaking & Writing (HĐ)',
+            code: '1ON1-TX02',
+            name: 'Tiếng Anh 1-1 Speaking & Writing (TX)',
             academicYear: '2025-2026',
             division: 'english_1on1',
-            branchId: hdId,
+            branchId: txId,
             teacherId: tEng,
             taId: ta1,
             scheduleInfo: 'T5 & CN • 15:00 - 16:30',
@@ -213,11 +209,11 @@ export async function ensureSeedData(): Promise<void> {
 
       const classByCode = new Map(insertedClasses.map((c) => [c.code, c.id]));
       const cToan9 = classByCode.get('TOAN9-TX01')!;
-      const cKhtn8 = classByCode.get('KHTN8-HD01')!;
+      const cKhtn8 = classByCode.get('KHTN8-BTL01')!;
       const cEngOnl = classByCode.get('ENG-ONL-02')!;
-      const cEngOff = classByCode.get('ENG-OFF-CG01')!;
+      const cEngOff = classByCode.get('ENG-OFF-TX01')!;
       const c1on1Btl = classByCode.get('1ON1-BTL01')!;
-      const c1on1Hd = classByCode.get('1ON1-HD02')!;
+      const c1on1Tx = classByCode.get('1ON1-TX02')!;
 
       const insertedStudents = await db
         .insert(students)
@@ -259,12 +255,12 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Lê Bảo An',
             birthYear: 2012,
             parentName: 'Lê Quang Vinh',
-            parentFb: 'fb.com/vinh.le.hd',
+            parentFb: 'fb.com/vinh.le.btl',
             parentPhone: '0987654303',
             parentEmail: 'vinh.lq@gmail.com',
             academicYear: '2025-2026',
             classId: cKhtn8,
-            branchId: hdId,
+            branchId: btlId,
             startDate: '2025-09-12',
             status: 'active',
             sessionsRemaining: 6,
@@ -291,12 +287,12 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Hoàng Phương Linh',
             birthYear: 2013,
             parentName: 'Hoàng Mạnh Cường',
-            parentFb: 'fb.com/cuong.hoang.cg',
+            parentFb: 'fb.com/cuong.hoang.tx',
             parentPhone: '0936223305',
             parentEmail: 'cuong.hm@gmail.com',
             academicYear: '2025-2026',
             classId: cEngOff,
-            branchId: cgId,
+            branchId: txId,
             startDate: '2025-09-08',
             status: 'active',
             sessionsRemaining: 9,
@@ -307,12 +303,12 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Đặng Tuấn Kiệt',
             birthYear: 2013,
             parentName: 'Đặng Thị Mai',
-            parentFb: 'fb.com/mai.dang.cg',
+            parentFb: 'fb.com/mai.dang.tx',
             parentPhone: '0936223306',
             parentEmail: 'mai.dt@gmail.com',
             academicYear: '2025-2026',
             classId: cEngOff,
-            branchId: cgId,
+            branchId: txId,
             startDate: '2025-09-15',
             status: 'pending_leave',
             leaveDate: '2026-01-31',
@@ -340,12 +336,12 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Bùi Đức Anh',
             birthYear: 2011,
             parentName: 'Bùi Ngọc Ánh',
-            parentFb: 'fb.com/anh.bui.hd',
+            parentFb: 'fb.com/anh.bui.tx',
             parentPhone: '0978334408',
             parentEmail: 'anh.bn@gmail.com',
             academicYear: '2025-2026',
-            classId: c1on1Hd,
-            branchId: hdId,
+            classId: c1on1Tx,
+            branchId: txId,
             startDate: '2025-11-01',
             status: 'active',
             sessionsRemaining: 14,
@@ -418,7 +414,7 @@ export async function ensureSeedData(): Promise<void> {
           totalAmount: 4000000,
           status: 'paid',
           periodStart: '2026-11-15',
-          paymentNotes: 'Thu tiền mặt tại CN Cầu Giấy',
+          paymentNotes: 'Thu tiền mặt tại CN Thanh Xuân',
         },
         {
           studentId: s6,
@@ -444,14 +440,14 @@ export async function ensureSeedData(): Promise<void> {
         },
         {
           studentId: s8,
-          classId: c1on1Hd,
+          classId: c1on1Tx,
           feePerSession: 500000,
           sessionsCount: 16,
           discountPercent: 0,
           totalAmount: 8000000,
           status: 'paid',
           periodStart: '2026-11-01',
-          paymentNotes: 'Gói 1-1 16 buổi Hà Đông',
+          paymentNotes: 'Gói 1-1 16 buổi Thanh Xuân',
         },
       ]);
 
@@ -506,7 +502,7 @@ export async function ensureSeedData(): Promise<void> {
         },
         {
           userId: ta1!,
-          classId: c1on1Hd,
+          classId: c1on1Tx,
           studentId: s8,
           workDate: '2026-12-19',
           durationMinutes: 90,

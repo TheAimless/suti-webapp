@@ -247,11 +247,11 @@ export default function App() {
     }
   }, [viewRole, allowedSections, activeSection]);
 
-  // Lock branch filter to Cau Giay (CG) when previewing as Branch Manager if currently "all"
+  // Lock branch filter to Thanh Xuan (TX) when previewing as Branch Manager if currently "all"
   useEffect(() => {
     if (viewRole === 'branch_manager' && branchFilter === 'all' && data?.branches.length) {
-      const cg = data.branches.find((b) => b.code === 'CG') ?? data.branches.find((b) => b.code !== 'HQ');
-      if (cg) setBranchFilter(String(cg.id));
+      const tx = data.branches.find((b) => b.code === 'TX') ?? data.branches.find((b) => b.code !== 'HQ');
+      if (tx) setBranchFilter(String(tx.id));
     }
   }, [viewRole, branchFilter, data?.branches]);
 
