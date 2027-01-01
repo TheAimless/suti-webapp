@@ -311,7 +311,7 @@ export function ClassModal({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className={labelCls}>{t.tables.classCode}</label>
-            <input type="text" required placeholder="TOAN8-TX02" value={code} onChange={(e) => setCode(e.target.value)} className={`${inputCls} font-mono-num uppercase`} />
+            <input type="text" required placeholder="TOAN8-BTL02" value={code} onChange={(e) => setCode(e.target.value)} className={`${inputCls} font-mono-num uppercase`} />
           </div>
           <div className="sm:col-span-2">
             <label className={labelCls}>{t.tables.className}</label>

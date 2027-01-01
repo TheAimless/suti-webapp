@@ -5,7 +5,7 @@ Bilingual (**Vietnamese / English**) internal education management web applicati
 ## Features
 
 - **5 Role Views**: Manager (HQ), Branch Manager (branch-scoped), Assistant, Teacher, and Teaching Assistant (TA)
-- **4 Class Divisions & 2 Branches + HQ**: Math & Natural Sciences, Online English, Offline English, 1-on-1 English across Headquarters (`HQ`), Thanh Xuân (`TX`), and Bắc Từ Liêm (`BTL`)
+- **4 Class Divisions & Branches**: Math & Natural Sciences, Online English, Offline English, 1-on-1 English across Headquarters (`HQ`) and Bắc Từ Liêm (`BTL`)
 - **Instant Bilingual Switcher (`VI | EN`)**: Persisted in `localStorage`, translating navigation, filters, Chart.js graphs, tables, forms, modals, and toasts without reloading
 - **Tuition & 1-on-1 Session Tracking**: Auto-calculated payment totals (`fee × sessions × (1 - discount%)`), payment status confirmation, and automatic remaining session balance updates
 - **Operational Alerts & Attendance**: Automatic detection of students missing 2+ (Warning) or 3+ (Critical) consecutive homework sessions with real UTF-8 CSV export
