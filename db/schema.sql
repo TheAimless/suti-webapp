@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS branches (
 
 INSERT INTO branches (code, name, name_en) VALUES
   ('HQ', 'Hội sở (Headquarters)', 'Headquarters (HQ)'),
+  ('TX', 'CN Thanh Xuân', 'Thanh Xuan Branch'),
   ('BTL', 'CN Bắc Từ Liêm', 'Bac Tu Liem Branch')
 ON CONFLICT (code) DO NOTHING;
 

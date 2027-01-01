@@ -106,7 +106,7 @@ function buildScoreTemplateRows(
       {
         student_code: students[0]?.studentCode ?? 'ST-2601',
         student_name: students[0]?.fullName ?? 'Nguyen Minh Khoi',
-        class_code: chosenClass?.code ?? classes[0]?.code ?? 'TOAN9-BTL01',
+        class_code: chosenClass?.code ?? classes[0]?.code ?? 'TOAN9-TX01',
         session_date: targetDate,
         hw_score: null as number | null,
         test_score: null as number | null,
@@ -241,7 +241,7 @@ export async function downloadScoreXlsxTemplate(options: {
       { value: 'class_code', type: String },
       { value: isVi ? 'Có (hoặc tự lấy theo HS)' : 'Yes (or defaults to student class)', type: String },
       { value: isVi ? 'Mã lớp khớp hệ thống SuTi' : 'Must match an existing SuTi class code', type: String },
-      { value: 'TOAN9-BTL01', type: String },
+      { value: 'TOAN9-TX01', type: String },
     ],
     [
       { value: 'session_date', type: String },

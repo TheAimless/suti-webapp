@@ -29,6 +29,7 @@ export async function ensureSeedData(): Promise<void> {
       .insert(branches)
       .values([
         { code: 'HQ', name: 'Hội sở (Headquarters)', nameEn: 'Headquarters (HQ)' },
+        { code: 'TX', name: 'CN Thanh Xuân', nameEn: 'Thanh Xuan Branch' },
         { code: 'BTL', name: 'CN Bắc Từ Liêm', nameEn: 'Bac Tu Liem Branch' },
       ])
       .onConflictDoNothing()
@@ -40,6 +41,7 @@ export async function ensureSeedData(): Promise<void> {
 
     const branchByCode = new Map(allBranches.map((b) => [b.code, b.id]));
     const hqId = branchByCode.get('HQ')!;
+    const txId = branchByCode.get('TX')!;
     const btlId = branchByCode.get('BTL')!;
 
     const existingUsers = await db.select().from(users);
@@ -57,20 +59,20 @@ export async function ensureSeedData(): Promise<void> {
             baseSessionRate: 0,
           },
           {
-            uid: 'seed_bm_btl',
+            uid: 'seed_bm_tx',
             fullName: 'Trần Minh Đức',
             email: 'duc.tran@suti.edu.vn',
             role: 'branch_manager',
-            branchId: btlId,
+            branchId: txId,
             startDate: '2024-01-15',
             baseSessionRate: 0,
           },
           {
-            uid: 'seed_asst_btl',
+            uid: 'seed_asst_tx',
             fullName: 'Lê Thảo Vy',
             email: 'vy.le@suti.edu.vn',
             role: 'assistant',
-            branchId: btlId,
+            branchId: txId,
             startDate: '2024-06-01',
             baseSessionRate: 180000,
           },
@@ -79,7 +81,7 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Phạm Hoàng Nam',
             email: 'nam.pham@suti.edu.vn',
             role: 'teacher',
-            branchId: btlId,
+            branchId: txId,
             startDate: '2023-09-10',
             baseSessionRate: 450000,
           },
@@ -97,7 +99,7 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Đỗ Gia Huy',
             email: 'huy.do@suti.edu.vn',
             role: 'ta',
-            branchId: btlId,
+            branchId: txId,
             startDate: '2024-09-01',
             baseSessionRate: 220000,
           },
@@ -119,17 +121,17 @@ export async function ensureSeedData(): Promise<void> {
       const tEng = staffByEmail.get('linh.vu@suti.edu.vn') ?? null;
       const ta1 = staffByEmail.get('huy.do@suti.edu.vn') ?? null;
       const ta2 = staffByEmail.get('chi.ngo@suti.edu.vn') ?? null;
-      const asstBtl = staffByEmail.get('vy.le@suti.edu.vn') ?? null;
+      const asstTx = staffByEmail.get('vy.le@suti.edu.vn') ?? null;
 
       const insertedClasses = await db
         .insert(classes)
         .values([
           {
-            code: 'TOAN9-BTL01',
-            name: 'Toán 9 Luyện Thi Chuyên (BTL)',
+            code: 'TOAN9-TX01',
+            name: 'Toán 9 Luyện Thi Chuyên (TX)',
             academicYear: '2025-2026',
             division: 'math_science',
-            branchId: btlId,
+            branchId: txId,
             teacherId: tMath,
             taId: ta1,
             scheduleInfo: 'T3 & T6 • 18:00 - 19:30',
@@ -164,11 +166,11 @@ export async function ensureSeedData(): Promise<void> {
             status: 'active',
           },
           {
-            code: 'ENG-OFF-BTL01',
-            name: 'Tiếng Anh Học Thuật Lớp 7 (BTL)',
+            code: 'ENG-OFF-TX01',
+            name: 'Tiếng Anh Học Thuật Lớp 7 (TX)',
             academicYear: '2025-2026',
             division: 'english_offline',
-            branchId: btlId,
+            branchId: txId,
             teacherId: tEng,
             taId: ta2,
             scheduleInfo: 'T3 & T7 • 18:00 - 19:30',
@@ -190,11 +192,11 @@ export async function ensureSeedData(): Promise<void> {
             status: 'active',
           },
           {
-            code: '1ON1-BTL02',
-            name: 'Tiếng Anh 1-1 Speaking & Writing (BTL)',
+            code: '1ON1-TX02',
+            name: 'Tiếng Anh 1-1 Speaking & Writing (TX)',
             academicYear: '2025-2026',
             division: 'english_1on1',
-            branchId: btlId,
+            branchId: txId,
             teacherId: tEng,
             taId: ta1,
             scheduleInfo: 'T5 & CN • 15:00 - 16:30',
@@ -206,12 +208,12 @@ export async function ensureSeedData(): Promise<void> {
         .returning();
 
       const classByCode = new Map(insertedClasses.map((c) => [c.code, c.id]));
-      const cToan9 = classByCode.get('TOAN9-BTL01')!;
+      const cToan9 = classByCode.get('TOAN9-TX01')!;
       const cKhtn8 = classByCode.get('KHTN8-BTL01')!;
       const cEngOnl = classByCode.get('ENG-ONL-02')!;
-      const cEngOff = classByCode.get('ENG-OFF-BTL01')!;
+      const cEngOff = classByCode.get('ENG-OFF-TX01')!;
       const c1on1Btl = classByCode.get('1ON1-BTL01')!;
-      const c1on1Btl2 = classByCode.get('1ON1-BTL02')!;
+      const c1on1Tx = classByCode.get('1ON1-TX02')!;
 
       const insertedStudents = await db
         .insert(students)
@@ -221,12 +223,12 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Nguyễn Minh Khôi',
             birthYear: 2011,
             parentName: 'Nguyễn Văn Hùng',
-            parentFb: 'fb.com/hung.nguyen.btl',
+            parentFb: 'fb.com/hung.nguyen.tx',
             parentPhone: '0912345601',
             parentEmail: 'hung.nv@gmail.com',
             academicYear: '2025-2026',
             classId: cToan9,
-            branchId: btlId,
+            branchId: txId,
             startDate: '2025-09-05',
             status: 'active',
             sessionsRemaining: 10,
@@ -242,7 +244,7 @@ export async function ensureSeedData(): Promise<void> {
             parentEmail: 'lan.tt@gmail.com',
             academicYear: '2025-2026',
             classId: cToan9,
-            branchId: btlId,
+            branchId: txId,
             startDate: '2025-09-05',
             status: 'active',
             sessionsRemaining: 8,
@@ -285,12 +287,12 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Hoàng Phương Linh',
             birthYear: 2013,
             parentName: 'Hoàng Mạnh Cường',
-            parentFb: 'fb.com/cuong.hoang.btl',
+            parentFb: 'fb.com/cuong.hoang.tx',
             parentPhone: '0936223305',
             parentEmail: 'cuong.hm@gmail.com',
             academicYear: '2025-2026',
             classId: cEngOff,
-            branchId: btlId,
+            branchId: txId,
             startDate: '2025-09-08',
             status: 'active',
             sessionsRemaining: 9,
@@ -301,12 +303,12 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Đặng Tuấn Kiệt',
             birthYear: 2013,
             parentName: 'Đặng Thị Mai',
-            parentFb: 'fb.com/mai.dang.btl',
+            parentFb: 'fb.com/mai.dang.tx',
             parentPhone: '0936223306',
             parentEmail: 'mai.dt@gmail.com',
             academicYear: '2025-2026',
             classId: cEngOff,
-            branchId: btlId,
+            branchId: txId,
             startDate: '2025-09-15',
             status: 'pending_leave',
             leaveDate: '2026-01-31',
@@ -334,12 +336,12 @@ export async function ensureSeedData(): Promise<void> {
             fullName: 'Bùi Đức Anh',
             birthYear: 2011,
             parentName: 'Bùi Ngọc Ánh',
-            parentFb: 'fb.com/anh.bui.btl',
+            parentFb: 'fb.com/anh.bui.tx',
             parentPhone: '0978334408',
             parentEmail: 'anh.bn@gmail.com',
             academicYear: '2025-2026',
-            classId: c1on1Btl2,
-            branchId: btlId,
+            classId: c1on1Tx,
+            branchId: txId,
             startDate: '2025-11-01',
             status: 'active',
             sessionsRemaining: 14,
@@ -412,7 +414,7 @@ export async function ensureSeedData(): Promise<void> {
           totalAmount: 4000000,
           status: 'paid',
           periodStart: '2026-11-15',
-          paymentNotes: 'Thu tiền mặt tại CN Bắc Từ Liêm',
+          paymentNotes: 'Thu tiền mặt tại CN Thanh Xuân',
         },
         {
           studentId: s6,
@@ -438,14 +440,14 @@ export async function ensureSeedData(): Promise<void> {
         },
         {
           studentId: s8,
-          classId: c1on1Btl2,
+          classId: c1on1Tx,
           feePerSession: 500000,
           sessionsCount: 16,
           discountPercent: 0,
           totalAmount: 8000000,
           status: 'paid',
           periodStart: '2026-11-01',
-          paymentNotes: 'Gói 1-1 16 buổi Bắc Từ Liêm',
+          paymentNotes: 'Gói 1-1 16 buổi Thanh Xuân',
         },
       ]);
 
@@ -500,7 +502,7 @@ export async function ensureSeedData(): Promise<void> {
         },
         {
           userId: ta1!,
-          classId: c1on1Btl2,
+          classId: c1on1Tx,
           studentId: s8,
           workDate: '2026-12-19',
           durationMinutes: 90,
@@ -523,7 +525,7 @@ export async function ensureSeedData(): Promise<void> {
           notes: 'Kèm 1-1 Vũ Khánh Ngân (nộp nhận xét trễ)',
         },
         {
-          userId: asstBtl!,
+          userId: asstTx!,
           classId: cToan9,
           studentId: null,
           workDate: '2026-12-18',
@@ -532,7 +534,7 @@ export async function ensureSeedData(): Promise<void> {
           bonus: 50000,
           penalty: 0,
           approved: false,
-          notes: 'Trực điểm danh & gọi điện nhắc BTVN phụ huynh Bắc Từ Liêm',
+          notes: 'Trực điểm danh & gọi điện nhắc BTVN phụ huynh Thanh Xuân',
         },
       ]);
     }
