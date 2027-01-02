@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   AlertTriangle,
+  Award,
   BookOpen,
   Check,
   CheckCircle2,
@@ -39,6 +40,7 @@ import { AttendanceImportModal } from './components/AttendanceImportModal.tsx';
 import { SessionRollCallModal, type SessionRollCallEntry } from './components/SessionRollCallModal.tsx';
 import { DatePickerInput } from './components/DatePickerInput.tsx';
 import { TaOperationsPanel } from './components/TaOperationsPanel.tsx';
+import { TestRankingsPanel } from './components/TestRankingsPanel.tsx';
 import {
   ClassModal,
   StudentModal,
@@ -67,6 +69,7 @@ type SectionKey =
   | 'tuition'
   | 'alerts'
   | 'ta_ops'
+  | 'test_rankings'
   | 'payroll'
   | 'assignments';
 
@@ -87,11 +90,11 @@ interface ToastMsg {
 }
 
 const ROLE_VISIBLE_SECTIONS: Record<Role, SectionKey[]> = {
-  manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'ta_ops', 'payroll', 'assignments'],
-  branch_manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'ta_ops', 'payroll', 'assignments'],
-  assistant: ['overview', 'students', 'classes', 'tuition', 'alerts', 'ta_ops', 'payroll', 'assignments'],
-  teacher: ['overview', 'classes', 'alerts', 'payroll', 'assignments'],
-  ta: ['overview', 'classes', 'alerts', 'payroll', 'assignments'],
+  manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'ta_ops', 'test_rankings', 'payroll', 'assignments'],
+  branch_manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'ta_ops', 'test_rankings', 'payroll', 'assignments'],
+  assistant: ['overview', 'students', 'classes', 'tuition', 'alerts', 'ta_ops', 'test_rankings', 'payroll', 'assignments'],
+  teacher: ['overview', 'classes', 'alerts', 'test_rankings', 'payroll', 'assignments'],
+  ta: ['overview', 'classes', 'tuition', 'alerts', 'test_rankings', 'payroll', 'assignments'],
 };
 
 const ALL_ROLES: Role[] = ['manager', 'branch_manager', 'assistant', 'teacher', 'ta'];
@@ -256,10 +259,12 @@ export default function App() {
   const isTxOrBtlBranch = selectedBranch?.code === 'TX' || selectedBranch?.code === 'BTL';
   const isManagerView = viewRole === 'manager' || viewRole === 'branch_manager';
   const isAssistantView = viewRole === 'assistant';
+  const isTaView = viewRole === 'ta';
+  const isOnly1on1FinanceRole = isAssistantView || isTaView;
   const hideFinance =
     divisionFilter === 'math_science' ||
     (isManagerView && isTxOrBtlBranch) ||
-    (isAssistantView && divisionFilter !== 'all' && divisionFilter !== 'english_1on1');
+    (isOnly1on1FinanceRole && divisionFilter !== 'all' && divisionFilter !== 'english_1on1');
 
   // Adjust visible section when switching role, branch, or division
   const allowedSections = useMemo(() => {
@@ -337,14 +342,14 @@ export default function App() {
           ? classMap.get(studentMap.get(p.studentId)!.classId!)
           : undefined;
       if (cls?.division === 'math_science') return false;
-      if (isAssistantView && cls?.division !== 'english_1on1') return false;
+      if (isOnly1on1FinanceRole && cls?.division !== 'english_1on1') return false;
       if (divisionFilter !== 'all' || branchFilter !== 'all' || yearFilter !== 'all') {
         if (p.classId && !filteredClassIds.has(p.classId)) return false;
         if (!p.classId && !filteredStudentIds.has(p.studentId)) return false;
       }
       return true;
     });
-  }, [data?.tuitionPayments, isAssistantView, divisionFilter, branchFilter, yearFilter, filteredClassIds, filteredStudentIds, classMap, studentMap]);
+  }, [data?.tuitionPayments, isOnly1on1FinanceRole, divisionFilter, branchFilter, yearFilter, filteredClassIds, filteredStudentIds, classMap, studentMap]);
 
   const filteredAlerts = useMemo(() => {
     return (data?.homeworkAlerts ?? []).filter((a) => {
@@ -377,7 +382,7 @@ export default function App() {
     return (data?.timesheets ?? []).filter((ts) => {
       const cls = ts.classId ? classMap.get(ts.classId) : undefined;
       if (cls?.division === 'math_science') return false;
-      if (isAssistantView && cls?.division !== 'english_1on1') return false;
+      if (isOnly1on1FinanceRole && cls?.division !== 'english_1on1') return false;
       if (divisionFilter !== 'all') {
         if (!ts.classId || !filteredClassIds.has(ts.classId)) return false;
       }
@@ -389,7 +394,7 @@ export default function App() {
       }
       return true;
     });
-  }, [data?.timesheets, isAssistantView, divisionFilter, branchFilter, filteredClassIds, classMap, staffMap]);
+  }, [data?.timesheets, isOnly1on1FinanceRole, divisionFilter, branchFilter, filteredClassIds, classMap, staffMap]);
 
   const filteredTaDutyLogs = useMemo(() => {
     return (data?.taDutyLogs ?? []).filter((log) => {
@@ -1345,6 +1350,7 @@ export default function App() {
     { key: 'tuition', label: t.nav.tuition, icon: CreditCard },
     { key: 'alerts', label: t.nav.alerts, icon: AlertTriangle },
     { key: 'ta_ops', label: t.nav.ta_ops, icon: ClipboardCheck },
+    { key: 'test_rankings', label: t.nav.test_rankings, icon: Award },
     { key: 'payroll', label: t.nav.payroll, icon: Clock },
     { key: 'assignments', label: t.nav.assignments, icon: FileText },
   ];
@@ -1401,6 +1407,18 @@ export default function App() {
         >
           <Plus className="w-3.5 h-3.5" />
           {t.actions.logAttendance}
+        </button>
+      );
+    }
+    if (activeSection === 'test_rankings') {
+      return (
+        <button
+          type="button"
+          onClick={() => setModal({ type: 'attendance_import' })}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium btn-brand rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Upload className="w-3.5 h-3.5" />
+          {t.actions.submitScores}
         </button>
       );
     }
@@ -1651,6 +1669,9 @@ export default function App() {
             {isAssistantView && (
               <span className="text-xs text-slate-500">{t.filters.assistant1on1Note}</span>
             )}
+            {isTaView && (
+              <span className="text-xs text-slate-500">{t.filters.ta1on1Note}</span>
+            )}
           </div>
           <div className="md:hidden">{renderThemeSwitcher()}</div>
         </div>
@@ -1743,7 +1764,7 @@ export default function App() {
                 tuitionPayments={filteredPayments}
                 timesheets={filteredTimesheets}
                 hideFinanceChart={hideFinance}
-                financeDivisions={isAssistantView ? ['english_1on1'] : undefined}
+                financeDivisions={isOnly1on1FinanceRole ? ['english_1on1'] : undefined}
                 theme={theme}
                 t={t}
               />
@@ -1916,6 +1937,59 @@ export default function App() {
                   </button>
                 </div>
               )}
+
+              {/* Top Test Results & Student Rankings Summary Card */}
+              {(() => {
+                const testBuckets = new Map<number, number[]>();
+                for (const rec of filteredAttendance) {
+                  if (rec.testScore === null || rec.testScore === undefined) continue;
+                  const arr = testBuckets.get(rec.studentId) ?? [];
+                  arr.push(rec.testScore);
+                  testBuckets.set(rec.studentId, arr);
+                }
+                const topRanked = Array.from(testBuckets.entries())
+                  .map(([stuId, scores]) => ({
+                    student: studentMap.get(stuId),
+                    avg: Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10,
+                    count: scores.length,
+                  }))
+                  .filter((item): item is { student: Student; avg: number; count: number } => Boolean(item.student))
+                  .sort((a, b) => b.avg - a.avg)
+                  .slice(0, 3);
+
+                return (
+                  <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Award className="w-4 h-4 text-brand-secondary shrink-0" />
+                        <h3 className="text-sm font-semibold text-slate-900">{t.testRankings.overviewCardTitle}</h3>
+                      </div>
+                      {topRanked.length === 0 ? (
+                        <p className="text-xs text-slate-500">{t.testRankings.noTestResults}</p>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600">
+                          {topRanked.map((entry, idx) => (
+                            <span key={entry.student.id} className="inline-flex items-center gap-1.5">
+                              <strong className={`font-mono-num ${idx === 0 ? 'text-brand-secondary' : 'text-brand'}`}>
+                                #{idx + 1}
+                              </strong>
+                              <span className="font-medium text-slate-800">{entry.student.fullName}</span>
+                              <span className="font-mono-num font-bold text-slate-900">{entry.avg.toFixed(1)}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('test_rankings')}
+                      className="text-xs font-semibold text-brand hover:underline cursor-pointer whitespace-nowrap self-start sm:self-center shrink-0"
+                    >
+                      {t.testRankings.viewAllLink}
+                    </button>
+                  </div>
+                );
+              })()}
             </>
           )}
 
@@ -2701,6 +2775,21 @@ export default function App() {
             />
           )}
 
+          {/* SECTION 6C: TEST RESULTS & STUDENT RANKINGS */}
+          {data && activeSection === 'test_rankings' && (
+            <TestRankingsPanel
+              attendance={filteredAttendance}
+              students={filteredStudents}
+              classes={filteredClasses}
+              branches={data.branches}
+              t={t}
+              onOpenScoreImport={(prefill) =>
+                setModal({ type: 'attendance_import', classId: prefill?.classId })
+              }
+              onExportSuccess={() => pushToast(t.toasts.rankingExported)}
+            />
+          )}
+
           {/* SECTION 7: ASSIGNMENTS & TEACHING MATERIALS */}
           {data && activeSection === 'assignments' && (
             <AssignmentsView
@@ -2743,12 +2832,12 @@ export default function App() {
       {data && modal.type === 'tuition' && (
         <TuitionModal
           students={
-            isAssistantView
+            isOnly1on1FinanceRole
               ? data.students.filter((s) => s.classId && classMap.get(s.classId)?.division === 'english_1on1')
               : data.students
           }
           classes={
-            isAssistantView
+            isOnly1on1FinanceRole
               ? data.classes.filter((c) => c.division === 'english_1on1')
               : data.classes
           }
@@ -2789,12 +2878,12 @@ export default function App() {
         <TimesheetModal
           staff={data.staff}
           classes={
-            isAssistantView
+            isOnly1on1FinanceRole
               ? data.classes.filter((c) => c.division === 'english_1on1')
               : data.classes
           }
           students={
-            isAssistantView
+            isOnly1on1FinanceRole
               ? data.students.filter((s) => s.classId && classMap.get(s.classId)?.division === 'english_1on1')
               : data.students
           }

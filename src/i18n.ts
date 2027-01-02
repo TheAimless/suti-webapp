@@ -27,6 +27,7 @@ export interface Translations {
     tuition: string;
     alerts: string;
     ta_ops: string;
+    test_rankings: string;
     payroll: string;
     assignments: string;
   };
@@ -37,6 +38,7 @@ export interface Translations {
     searchPlaceholder: string;
     branchLockedNote: string;
     assistant1on1Note: string;
+    ta1on1Note: string;
   };
   kpi: {
     activeStudents: string;
@@ -255,6 +257,36 @@ export interface Translations {
     overviewCardTitle: string;
     viewAllLink: string;
   };
+  testRankings: {
+    title: string;
+    subtitle: string;
+    allTestDates: string;
+    exportCsv: string;
+    avgKpi: string;
+    testsUnit: string;
+    topStudentKpi: string;
+    rankedCountKpi: string;
+    rankedCountSub: string;
+    highAchieversKpi: string;
+    leaderboardTitle: string;
+    resultsLogTitle: string;
+    rankCol: string;
+    testCountCol: string;
+    latestScoreCol: string;
+    bestScoreCol: string;
+    avgScoreCol: string;
+    hwAvgCol: string;
+    tierCol: string;
+    testScoreCol: string;
+    hwScoreCol: string;
+    tierExcellent: string;
+    tierGood: string;
+    tierAverage: string;
+    tierNeedsWork: string;
+    noTestResults: string;
+    overviewCardTitle: string;
+    viewAllLink: string;
+  };
   modals: {
     newStudent: string;
     editStudent: string;
@@ -301,6 +333,7 @@ export interface Translations {
     taDutySaved: string;
     taDutyUpdated: string;
     taDutyDeleted: string;
+    rankingExported: string;
     errorPrefix: string;
   };
   empty: {
@@ -361,6 +394,7 @@ export const translations: Record<Language, Translations> = {
       tuition: 'Học phí & Tài chính',
       alerts: 'Điểm danh & Cảnh báo',
       ta_ops: 'Trực TA & Nhật ký',
+      test_rankings: 'Kết quả Test & Xếp hạng',
       payroll: 'Chấm công & Lương',
       assignments: 'Kho bài tập & Phiếu',
     },
@@ -371,6 +405,7 @@ export const translations: Record<Language, Translations> = {
       searchPlaceholder: 'Tìm theo tên, mã HS, SĐT phụ huynh...',
       branchLockedNote: 'Phạm vi cố định theo chi nhánh quản lý',
       assistant1on1Note: 'Trợ lý: Học phí & Quỹ lương công chỉ áp dụng khối Tiếng Anh 1-1',
+      ta1on1Note: 'Trợ giảng: Học phí & Quỹ lương công chỉ áp dụng khối Tiếng Anh 1-1',
     },
     kpi: {
       activeStudents: 'Học sinh đang học',
@@ -589,6 +624,36 @@ export const translations: Record<Language, Translations> = {
       overviewCardTitle: 'Tổng hợp Trực TA, Up nhật ký & Chấm BTVN',
       viewAllLink: 'Mở bảng Trực TA →',
     },
+    testRankings: {
+      title: 'Kết quả Kiểm tra (Test) & Bảng Xếp hạng Học sinh',
+      subtitle: 'Tổng hợp điểm bài kiểm tra theo lớp và kỳ thi, tự động tính điểm trung bình và xếp hạng học sinh.',
+      allTestDates: 'Tất cả ngày test',
+      exportCsv: 'Xuất CSV xếp hạng',
+      avgKpi: 'Điểm Test trung bình',
+      testsUnit: 'bài kiểm tra đã chấm',
+      topStudentKpi: 'Điểm cao nhất (Top 1)',
+      rankedCountKpi: 'Học sinh đã xếp hạng',
+      rankedCountSub: 'có ít nhất 1 bài test',
+      highAchieversKpi: 'Tỷ lệ đạt Giỏi (≥ 8.0)',
+      leaderboardTitle: 'Bảng xếp hạng theo kết quả Test',
+      resultsLogTitle: 'Chi tiết kết quả từng bài Test',
+      rankCol: 'Hạng',
+      testCountCol: 'Số bài Test',
+      latestScoreCol: 'Test gần nhất',
+      bestScoreCol: 'Cao nhất',
+      avgScoreCol: 'Điểm Test TB',
+      hwAvgCol: 'BTVN TB',
+      tierCol: 'Xếp loại',
+      testScoreCol: 'Điểm Test',
+      hwScoreCol: 'Điểm BTVN',
+      tierExcellent: 'Xuất sắc',
+      tierGood: 'Giỏi',
+      tierAverage: 'Khá',
+      tierNeedsWork: 'Cần cải thiện',
+      noTestResults: 'Chưa có kết quả bài kiểm tra nào trong phạm vi lọc hiện tại.',
+      overviewCardTitle: 'Top Kết quả Test & Xếp hạng',
+      viewAllLink: 'Xem bảng xếp hạng →',
+    },
     modals: {
       newStudent: 'Thêm học sinh mới',
       editStudent: 'Cập nhật hồ sơ học sinh',
@@ -635,6 +700,7 @@ export const translations: Record<Language, Translations> = {
       taDutySaved: 'Đã ghi nhận điểm danh ca trực trợ giảng.',
       taDutyUpdated: 'Đã cập nhật trạng thái trực / nhật ký / chấm BTVN.',
       taDutyDeleted: 'Đã xóa bản ghi ca trực trợ giảng.',
+      rankingExported: 'Đã xuất file CSV bảng xếp hạng kết quả Test.',
       errorPrefix: 'Lỗi: ',
     },
     empty: {
@@ -693,6 +759,7 @@ export const translations: Record<Language, Translations> = {
       tuition: 'Tuition & Finance',
       alerts: 'Attendance & Alerts',
       ta_ops: 'TA Duty & Logs',
+      test_rankings: 'Test Results & Rankings',
       payroll: 'Timesheets & Payroll',
       assignments: 'Assignments & Files',
     },
@@ -703,6 +770,7 @@ export const translations: Record<Language, Translations> = {
       searchPlaceholder: 'Search by name, code, parent phone...',
       branchLockedNote: 'Scoped to assigned branch',
       assistant1on1Note: 'Assistant scope: Tuition & Payroll limited to 1-on-1 English only',
+      ta1on1Note: 'TA scope: Tuition & Payroll limited to 1-on-1 English only',
     },
     kpi: {
       activeStudents: 'Active Students',
@@ -921,6 +989,36 @@ export const translations: Record<Language, Translations> = {
       overviewCardTitle: 'TA Duty, Journal & HW Grading Overview',
       viewAllLink: 'Open TA Duty Tracker →',
     },
+    testRankings: {
+      title: 'Test Results & Student Rankings',
+      subtitle: 'Review periodic test scores by class or date with automatic averages and competition rankings.',
+      allTestDates: 'All Test Dates',
+      exportCsv: 'Export Rankings CSV',
+      avgKpi: 'Average Test Score',
+      testsUnit: 'graded tests',
+      topStudentKpi: 'Top Score (#1)',
+      rankedCountKpi: 'Ranked Students',
+      rankedCountSub: 'with at least 1 test score',
+      highAchieversKpi: 'High Achievers (≥ 8.0)',
+      leaderboardTitle: 'Student Test Leaderboard',
+      resultsLogTitle: 'Individual Test Score Records',
+      rankCol: 'Rank',
+      testCountCol: 'Tests',
+      latestScoreCol: 'Latest Test',
+      bestScoreCol: 'Best',
+      avgScoreCol: 'Test Avg',
+      hwAvgCol: 'HW Avg',
+      tierCol: 'Standing',
+      testScoreCol: 'Test Score',
+      hwScoreCol: 'HW Score',
+      tierExcellent: 'Excellent',
+      tierGood: 'Good',
+      tierAverage: 'Fair',
+      tierNeedsWork: 'Needs Support',
+      noTestResults: 'No test scores recorded for the active filters yet.',
+      overviewCardTitle: 'Top Test Results & Rankings',
+      viewAllLink: 'View full rankings →',
+    },
     modals: {
       newStudent: 'Add New Student',
       editStudent: 'Edit Student Profile',
@@ -967,6 +1065,7 @@ export const translations: Record<Language, Translations> = {
       taDutySaved: 'TA duty shift logged.',
       taDutyUpdated: 'TA duty & timeliness status updated.',
       taDutyDeleted: 'TA duty log deleted.',
+      rankingExported: 'Test rankings CSV exported.',
       errorPrefix: 'Error: ',
     },
     empty: {
