@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   Download,
   FileText,
@@ -142,7 +143,7 @@ export default function App() {
   const [divisionFilter, setDivisionFilter] = useState<string>('all');
   const [branchFilter, setBranchFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [alertsSubTab, setAlertsSubTab] = useState<'calendar' | 'hw_alerts' | 'log'>('calendar');
+  const [alertsSubTab, setAlertsSubTab] = useState<'calendar' | 'hw_alerts' | 'renewal_1on1' | 'log'>('calendar');
   const [logDateFilter, setLogDateFilter] = useState<string>('');
   const [payrollDateFilter, setPayrollDateFilter] = useState<string>('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -402,7 +403,13 @@ export default function App() {
   const kpis = useMemo(() => {
     const activeStudents = filteredStudents.filter((s) => s.status === 'active').length;
     const pendingLeave = filteredStudents.filter((s) => s.status === 'pending_leave').length;
-    const lowSessionStudents = filteredStudents.filter((s) => s.status === 'active' && s.sessionsRemaining <= 3);
+    const lowSessionStudents = filteredStudents
+      .filter((s) => s.status === 'active' && s.sessionsRemaining <= 3)
+      .sort((a, b) => a.sessionsRemaining - b.sessionsRemaining);
+    const renewal1on1Students = lowSessionStudents.filter((s) => {
+      const cls = s.classId ? classMap.get(s.classId) : undefined;
+      return cls?.division === 'english_1on1';
+    });
     const collectedRevenue = filteredPayments
       .filter((p) => p.status === 'paid')
       .reduce((acc, p) => acc + p.totalAmount, 0);
@@ -419,13 +426,43 @@ export default function App() {
       activeStudents,
       pendingLeave,
       lowSessionStudents,
+      renewal1on1Students,
       collectedRevenue,
       pendingRevenue,
       totalPayroll,
       unapprovedShifts,
       hwAlertsCount: filteredAlerts.length,
     };
-  }, [filteredStudents, filteredPayments, filteredTimesheets, filteredAlerts]);
+  }, [filteredStudents, filteredPayments, filteredTimesheets, filteredAlerts, classMap]);
+
+  const handleCopyRenewalReminder = useCallback(
+    async (stu: Student) => {
+      const cls = stu.classId ? classMap.get(stu.classId) : undefined;
+      const message =
+        lang === 'vi'
+          ? `Kính gửi phụ huynh ${stu.parentName || ''} (PH em ${stu.fullName}), SuTi Education xin thông báo gói học Tiếng Anh 1-1${cls ? ` (${cls.name})` : ''} của em hiện còn ${stu.sessionsRemaining} buổi. Phụ huynh vui lòng gia hạn gói học mới để đảm bảo lộ trình học tập liên tục cho con ạ. Trân trọng cảm ơn!`
+          : `Dear ${stu.parentName || 'Parent'} (Parent of ${stu.fullName}), SuTi Education would like to let you know that ${stu.fullName} has ${stu.sessionsRemaining} session(s) remaining in their 1-on-1 English package${cls ? ` (${cls.name})` : ''}. Please renew soon to keep their learning schedule uninterrupted. Thank you!`;
+
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(message);
+        } else {
+          const area = document.createElement('textarea');
+          area.value = message;
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          document.body.removeChild(area);
+        }
+        pushToast(t.toasts.renewalMsgCopied);
+      } catch {
+        pushToast(`${t.toasts.errorPrefix}Unable to copy message.`, 'error');
+      }
+    },
+    [classMap, lang, pushToast, t.toasts.errorPrefix, t.toasts.renewalMsgCopied],
+  );
 
   // API mutation handlers (with local fake-data handlers when in Guest Mode)
   const handleSaveStudent = async (payload: Record<string, unknown>, id?: number) => {
@@ -1341,9 +1378,9 @@ export default function App() {
                     <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-brand-vivid' : 'text-slate-400'}`} />
                     <span className="truncate">{item.label}</span>
                   </span>
-                  {item.key === 'alerts' && kpis.hwAlertsCount > 0 && (
+                  {item.key === 'alerts' && kpis.hwAlertsCount + kpis.renewal1on1Students.length > 0 && (
                     <span className="text-xs font-mono-num font-semibold text-brand-secondary">
-                      {kpis.hwAlertsCount}
+                      {kpis.hwAlertsCount + kpis.renewal1on1Students.length}
                     </span>
                   )}
                 </button>
@@ -1543,7 +1580,15 @@ export default function App() {
                     {kpis.hwAlertsCount}
                   </div>
                   <div className="mt-1.5 text-xs text-slate-500 font-mono-num">
-                    {kpis.lowSessionStudents.length} {t.kpi.lowSessionsSub}
+                    {kpis.renewal1on1Students.length > 0 ? (
+                      <span className="text-brand-secondary font-medium">
+                        {kpis.renewal1on1Students.length} {t.alerts.renewal1on1KpiSub}
+                      </span>
+                    ) : (
+                      <>
+                        {kpis.lowSessionStudents.length} {t.kpi.lowSessionsSub}
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1601,23 +1646,42 @@ export default function App() {
 
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-slate-900">{t.alerts.lowSessionTitle}</h3>
-                    {canManageAll && !hideFinance && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveSection('tuition')}
-                        className="text-xs font-medium text-brand hover:underline cursor-pointer whitespace-nowrap"
-                      >
-                        {t.actions.recordPayment} →
-                      </button>
-                    )}
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      {divisionFilter === 'english_1on1' ? t.alerts.renewal1on1Title : t.alerts.lowSessionTitle}
+                    </h3>
+                    <div className="flex items-center gap-3 shrink-0">
+                      {kpis.renewal1on1Students.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveSection('alerts');
+                            setAlertsSubTab('renewal_1on1');
+                          }}
+                          className="text-xs font-medium text-brand-secondary hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          {t.alerts.renewal1on1Badge} ({kpis.renewal1on1Students.length}) →
+                        </button>
+                      )}
+                      {canManageAll && !hideFinance && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('tuition')}
+                          className="text-xs font-medium text-brand hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          {t.actions.recordPayment} →
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="divide-y divide-slate-100">
                     {kpis.lowSessionStudents.length === 0 ? (
-                      <p className="p-5 text-xs text-slate-500">{t.alerts.noLowSessions}</p>
+                      <p className="p-5 text-xs text-slate-500">
+                        {divisionFilter === 'english_1on1' ? t.alerts.renewal1on1Empty : t.alerts.noLowSessions}
+                      </p>
                     ) : (
                       kpis.lowSessionStudents.slice(0, 5).map((stu) => {
                         const cls = stu.classId ? classMap.get(stu.classId) : undefined;
+                        const is1on1Renewal = cls?.division === 'english_1on1';
                         return (
                           <div key={stu.id} className="px-5 py-3.5 flex items-center justify-between gap-4">
                             <div className="min-w-0">
@@ -1627,15 +1691,30 @@ export default function App() {
                               </div>
                               <div className="text-xs text-slate-500 mt-0.5 truncate">
                                 {cls ? `${cls.code} · ${t.divisions[cls.division]}` : '—'}
+                                {is1on1Renewal && (stu.parentName || stu.parentPhone)
+                                  ? ` · ${stu.parentName || ''}${stu.parentPhone ? ` (${stu.parentPhone})` : ''}`
+                                  : ''}
                               </div>
                             </div>
-                            <span
-                              className={`text-xs font-mono-num font-semibold whitespace-nowrap ${
-                                stu.sessionsRemaining <= 2 ? 'text-red-600' : 'text-amber-700'
-                              }`}
-                            >
-                              {stu.sessionsRemaining} {t.alerts.sessionsRemainingUnit}
-                            </span>
+                            <div className="flex flex-col items-end gap-1 shrink-0">
+                              <span
+                                className={`text-xs font-mono-num font-semibold whitespace-nowrap ${
+                                  stu.sessionsRemaining <= 2 ? 'text-red-600' : 'text-amber-700'
+                                }`}
+                              >
+                                {stu.sessionsRemaining} {t.alerts.sessionsRemainingUnit}
+                              </span>
+                              {is1on1Renewal && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyRenewalReminder(stu)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-secondary hover:underline cursor-pointer whitespace-nowrap"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  {t.alerts.renewal1on1Badge}
+                                </button>
+                              )}
+                            </div>
                           </div>
                         );
                       })
@@ -1724,6 +1803,20 @@ export default function App() {
                               <span className={stu.sessionsRemaining <= 3 ? 'text-red-600' : 'text-slate-900'}>
                                 {stu.sessionsRemaining}
                               </span>
+                              {stu.status === 'active' &&
+                                stu.sessionsRemaining <= 3 &&
+                                cls?.division === 'english_1on1' && (
+                                  <div className="mt-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyRenewalReminder(stu)}
+                                      className="inline-flex items-center gap-1 text-[11px] font-sans font-medium text-brand-secondary hover:underline cursor-pointer whitespace-nowrap"
+                                    >
+                                      <Copy className="w-3 h-3" />
+                                      {t.alerts.renewal1on1Badge}
+                                    </button>
+                                  </div>
+                                )}
                             </td>
                             <td className="py-3 px-4 whitespace-nowrap text-xs font-medium">
                               <span
@@ -1960,6 +2053,17 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setAlertsSubTab('renewal_1on1')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      alertsSubTab === 'renewal_1on1'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.tabs.renewal1on1} ({kpis.renewal1on1Students.length})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setAlertsSubTab('log')}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       alertsSubTab === 'log'
@@ -1999,7 +2103,7 @@ export default function App() {
                     </button>
                   )}
 
-                  {alertsSubTab !== 'calendar' && (
+                  {(alertsSubTab === 'hw_alerts' || alertsSubTab === 'log') && (
                     <button
                       type="button"
                       onClick={() => setModal({ type: 'attendance_import' })}
@@ -2080,6 +2184,91 @@ export default function App() {
                               </td>
                             </tr>
                           ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : alertsSubTab === 'renewal_1on1' ? (
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900">{t.alerts.renewal1on1Title}</h3>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                          <th className="py-3 px-4">{t.tables.studentCode}</th>
+                          <th className="py-3 px-4">{t.tables.studentName}</th>
+                          <th className="py-3 px-4">{t.tables.classDivision}</th>
+                          <th className="py-3 px-4">{t.tables.parentContact}</th>
+                          <th className="py-3 px-4 text-right">{t.tables.sessionsLeft}</th>
+                          <th className="py-3 px-4">{t.alerts.renewalStatusCol}</th>
+                          <th className="py-3 px-4 text-right">{t.tables.actions}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-sm">
+                        {kpis.renewal1on1Students.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-10 text-center text-xs text-slate-500">
+                              {t.alerts.renewal1on1Empty}
+                            </td>
+                          </tr>
+                        ) : (
+                          kpis.renewal1on1Students.map((stu) => {
+                            const cls = stu.classId ? classMap.get(stu.classId) : undefined;
+                            const br = stu.branchId ? branchMap.get(stu.branchId) : undefined;
+                            return (
+                              <tr key={stu.id} className="hover:bg-slate-50/70 transition-colors">
+                                <td className="py-3 px-4 font-mono-num text-xs text-slate-600 whitespace-nowrap">
+                                  {stu.studentCode}
+                                </td>
+                                <td className="py-3 px-4 font-medium text-slate-900">{stu.fullName}</td>
+                                <td className="py-3 px-4 text-xs text-slate-700">
+                                  <div className="font-medium text-slate-800">{cls?.code ?? '—'}</div>
+                                  <div className="text-slate-500">
+                                    {cls ? t.divisions[cls.division] : '—'}
+                                    {br ? ` · ${br.code}` : ''}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="text-slate-800 text-xs">{stu.parentName || '—'}</div>
+                                  <div className="text-xs font-mono-num text-slate-500">{stu.parentPhone || '—'}</div>
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono-num font-bold whitespace-nowrap">
+                                  <span className={stu.sessionsRemaining <= 2 ? 'text-red-600' : 'text-amber-700'}>
+                                    {stu.sessionsRemaining}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-xs font-semibold text-brand-secondary whitespace-nowrap">
+                                  {t.alerts.renewal1on1Badge}
+                                </td>
+                                <td className="py-3 px-4 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyRenewalReminder(stu)}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium btn-secondary-outline rounded-lg transition-colors cursor-pointer"
+                                    >
+                                      <Copy className="w-3.5 h-3.5" />
+                                      {t.alerts.copyParentMsg}
+                                    </button>
+                                    {canManageAll && !hideFinance && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setModal({ type: 'tuition' })}
+                                        className="px-2.5 py-1.5 text-xs font-medium btn-brand rounded-lg transition-colors cursor-pointer"
+                                      >
+                                        {t.actions.recordPayment}
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>

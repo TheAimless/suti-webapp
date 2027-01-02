@@ -121,6 +121,7 @@ export interface Translations {
   tabs: {
     sessionCalendar: string;
     hwAlerts: string;
+    renewal1on1: string;
     attendanceLog: string;
   };
   calendar: {
@@ -190,6 +191,12 @@ export interface Translations {
     noLowSessions: string;
     sessionsRemainingUnit: string;
     missedSessionsUnit: string;
+    renewal1on1Title: string;
+    renewal1on1Badge: string;
+    renewal1on1Empty: string;
+    renewal1on1KpiSub: string;
+    renewalStatusCol: string;
+    copyParentMsg: string;
   };
   assignments: {
     title: string;
@@ -248,6 +255,7 @@ export interface Translations {
     templateDownloaded: string;
     attendanceImported: string;
     scoresImported: string;
+    renewalMsgCopied: string;
     errorPrefix: string;
   };
   empty: {
@@ -402,6 +410,7 @@ export const translations: Record<Language, Translations> = {
     tabs: {
       sessionCalendar: 'Lịch buổi học',
       hwAlerts: 'Cảnh báo thiếu BTVN liên tiếp',
+      renewal1on1: 'Báo PH gia hạn 1-1 (≤ 3 buổi)',
       attendanceLog: 'Nhật ký điểm danh & Điểm số',
     },
     calendar: {
@@ -471,6 +480,12 @@ export const translations: Record<Language, Translations> = {
       noLowSessions: 'Tất cả học sinh đang còn đủ số buổi học.',
       sessionsRemainingUnit: 'buổi còn lại',
       missedSessionsUnit: 'buổi liên tiếp',
+      renewal1on1Title: 'Tiếng Anh 1-1: Còn ≤ 3 buổi — Báo phụ huynh gia hạn',
+      renewal1on1Badge: 'Báo phụ huynh gia hạn',
+      renewal1on1Empty: 'Không có học sinh Tiếng Anh 1-1 nào còn ≤ 3 buổi cần báo phụ huynh gia hạn.',
+      renewal1on1KpiSub: 'HS 1-1 cần báo PH gia hạn',
+      renewalStatusCol: 'Thông báo gia hạn',
+      copyParentMsg: 'Sao chép tin báo PH',
     },
     assignments: {
       title: 'Kho Bài tập, Phiếu học tập & Giáo án',
@@ -529,6 +544,7 @@ export const translations: Record<Language, Translations> = {
       templateDownloaded: 'Đã tải xuống tệp mẫu bảng điểm.',
       attendanceImported: 'Đã lưu điểm danh cho toàn bộ lớp.',
       scoresImported: 'Đã cập nhật bảng điểm BTVN & kiểm tra.',
+      renewalMsgCopied: 'Đã sao chép tin nhắn báo phụ huynh gia hạn.',
       errorPrefix: 'Lỗi: ',
     },
     empty: {
@@ -681,6 +697,7 @@ export const translations: Record<Language, Translations> = {
     tabs: {
       sessionCalendar: 'Session Calendar',
       hwAlerts: 'Consecutive Missing Homework Alerts',
+      renewal1on1: '1-on-1 Renewal Reminders (≤ 3)',
       attendanceLog: 'Attendance & Score Log',
     },
     calendar: {
@@ -750,6 +767,12 @@ export const translations: Record<Language, Translations> = {
       noLowSessions: 'All active students have sufficient session balances.',
       sessionsRemainingUnit: 'sessions left',
       missedSessionsUnit: 'consecutive misses',
+      renewal1on1Title: '1-on-1 English: ≤ 3 Sessions — Notify Parent to Renew',
+      renewal1on1Badge: 'Notify parent to renew',
+      renewal1on1Empty: 'No 1-on-1 English students currently have ≤ 3 sessions left to renew.',
+      renewal1on1KpiSub: '1-on-1 parents to notify',
+      renewalStatusCol: 'Renewal Action',
+      copyParentMsg: 'Copy parent reminder',
     },
     assignments: {
       title: 'Assignments, Worksheets & Teaching Reference Library',
@@ -808,6 +831,7 @@ export const translations: Record<Language, Translations> = {
       templateDownloaded: 'Score template downloaded.',
       attendanceImported: 'Class attendance submitted.',
       scoresImported: 'HW & test scores saved.',
+      renewalMsgCopied: 'Parent renewal reminder message copied.',
       errorPrefix: 'Error: ',
     },
     empty: {
