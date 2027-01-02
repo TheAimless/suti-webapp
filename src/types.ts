@@ -3,6 +3,8 @@ export type Division = 'math_science' | 'english_online' | 'english_offline' | '
 export type StudentStatus = 'active' | 'pending_leave' | 'left';
 export type PaymentStatus = 'paid' | 'pending' | 'overdue';
 export type AttendanceStatus = 'present' | 'excused' | 'unexcused';
+export type DutyAttendanceStatus = 'present' | 'late' | 'absent';
+export type TimelinessStatus = 'on_time' | 'late' | 'pending';
 export type Language = 'vi' | 'en';
 export type AppTheme = 'suti' | 'classic';
 
@@ -133,6 +135,20 @@ export interface HomeworkAlert {
   severity: 'critical' | 'warning';
 }
 
+export interface TaDutyLog {
+  id: number;
+  taUserId: number;
+  classId: number | null;
+  branchId: number | null;
+  dutyDate: string;
+  shiftLabel: string;
+  dutyStatus: DutyAttendanceStatus;
+  journalStatus: TimelinessStatus;
+  hwGradingStatus: TimelinessStatus;
+  notes: string | null;
+  recordedBy: number | null;
+}
+
 export interface BootstrapPayload {
   currentUser: StaffUser;
   branches: Branch[];
@@ -144,4 +160,5 @@ export interface BootstrapPayload {
   timesheets: TimesheetItem[];
   assignments: AssignmentItem[];
   homeworkAlerts: HomeworkAlert[];
+  taDutyLogs: TaDutyLog[];
 }

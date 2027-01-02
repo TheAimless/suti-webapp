@@ -9,6 +9,7 @@ interface ChartsPanelProps {
   tuitionPayments: TuitionPayment[];
   timesheets: TimesheetItem[];
   hideFinanceChart?: boolean;
+  financeDivisions?: Division[];
   theme: AppTheme;
   t: Translations;
 }
@@ -48,17 +49,20 @@ export function ChartsPanel({
   tuitionPayments,
   timesheets,
   hideFinanceChart = false,
+  financeDivisions,
   theme,
   t,
 }: ChartsPanelProps) {
   const barCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const doughnutCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const activeFinanceDivisions = financeDivisions && financeDivisions.length > 0 ? financeDivisions : FINANCE_DIVISION_ORDER;
 
   useEffect(() => {
     const palette = THEME_PALETTES[theme];
     const classMap = new Map(classes.map((c) => [c.id, c]));
     const labels = DIVISION_ORDER.map((d) => t.divisions[d]);
-    const financeLabels = FINANCE_DIVISION_ORDER.map((d) => t.divisions[d]);
+    const financeLabels = activeFinanceDivisions.map((d) => t.divisions[d]);
+    const allowedFinanceSet = new Set(activeFinanceDivisions);
 
     const tuitionByDiv = new Map<Division, number>();
     const payrollByDiv = new Map<Division, number>();
@@ -72,13 +76,13 @@ export function ChartsPanel({
     for (const p of tuitionPayments) {
       if (p.status !== 'paid') continue;
       const cls = p.classId ? classMap.get(p.classId) : undefined;
-      if (!cls || cls.division === 'math_science') continue;
+      if (!cls || !allowedFinanceSet.has(cls.division)) continue;
       tuitionByDiv.set(cls.division, (tuitionByDiv.get(cls.division) ?? 0) + p.totalAmount);
     }
 
     for (const ts of timesheets) {
       const cls = ts.classId ? classMap.get(ts.classId) : undefined;
-      if (!cls || cls.division === 'math_science') continue;
+      if (!cls || !allowedFinanceSet.has(cls.division)) continue;
       const net = ts.basePay + ts.bonus - ts.penalty;
       payrollByDiv.set(cls.division, (payrollByDiv.get(cls.division) ?? 0) + Math.max(0, net));
     }
@@ -99,7 +103,7 @@ export function ChartsPanel({
           datasets: [
             {
               label: t.charts.tuitionLabel,
-              data: FINANCE_DIVISION_ORDER.map((d) => Math.round((tuitionByDiv.get(d) ?? 0) / 1000)),
+              data: activeFinanceDivisions.map((d) => Math.round((tuitionByDiv.get(d) ?? 0) / 1000)),
               backgroundColor: palette.barPrimary,
               borderRadius: 4,
               barPercentage: 0.72,
@@ -107,7 +111,7 @@ export function ChartsPanel({
             },
             {
               label: t.charts.payrollLabel,
-              data: FINANCE_DIVISION_ORDER.map((d) => Math.round((payrollByDiv.get(d) ?? 0) / 1000)),
+              data: activeFinanceDivisions.map((d) => Math.round((payrollByDiv.get(d) ?? 0) / 1000)),
               backgroundColor: palette.barSecondary,
               borderRadius: 4,
               barPercentage: 0.72,
@@ -203,7 +207,7 @@ export function ChartsPanel({
       barChart?.destroy();
       doughnutChart?.destroy();
     };
-  }, [classes, students, tuitionPayments, timesheets, hideFinanceChart, theme, t]);
+  }, [classes, students, tuitionPayments, timesheets, hideFinanceChart, financeDivisions?.join(','), theme, t]);
 
   if (hideFinanceChart) {
     return (

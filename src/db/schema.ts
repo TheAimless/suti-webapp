@@ -134,10 +134,28 @@ export const assignments = pgTable('assignments', {
   createdAt: timestamp('created_at').defaultNow(),
 });
 
+export const taDutyLogs = pgTable('ta_duty_logs', {
+  id: serial('id').primaryKey(),
+  taUserId: integer('ta_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  classId: integer('class_id').references(() => classes.id, { onDelete: 'set null' }),
+  branchId: integer('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+  dutyDate: text('duty_date').notNull(),
+  shiftLabel: varchar('shift_label', { length: 60 }).notNull().default('Ca tối'),
+  dutyStatus: varchar('duty_status', { length: 20 }).notNull().default('present'), // present | late | absent
+  journalStatus: varchar('journal_status', { length: 20 }).notNull().default('on_time'), // on_time | late | pending
+  hwGradingStatus: varchar('hw_grading_status', { length: 20 }).notNull().default('on_time'), // on_time | late | pending
+  notes: text('notes'),
+  recordedBy: integer('recorded_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
 export const branchesRelations = relations(branches, ({ many }) => ({
   users: many(users),
   classes: many(classes),
   students: many(students),
+  taDutyLogs: many(taDutyLogs),
 }));
 
 export const usersRelations = relations(users, ({ one, many }) => ({
@@ -147,6 +165,7 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   }),
   timesheets: many(timesheets),
   assignments: many(assignments),
+  taDutyLogs: many(taDutyLogs),
 }));
 
 export const classesRelations = relations(classes, ({ one, many }) => ({
@@ -166,6 +185,7 @@ export const classesRelations = relations(classes, ({ one, many }) => ({
   tuitionPayments: many(tuitionPayments),
   attendanceRecords: many(attendanceHomework),
   assignments: many(assignments),
+  taDutyLogs: many(taDutyLogs),
 }));
 
 export const studentsRelations = relations(students, ({ one, many }) => ({

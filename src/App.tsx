@@ -5,6 +5,7 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Copy,
   CreditCard,
@@ -37,6 +38,7 @@ import { AttendanceCalendar } from './components/AttendanceCalendar.tsx';
 import { AttendanceImportModal } from './components/AttendanceImportModal.tsx';
 import { SessionRollCallModal, type SessionRollCallEntry } from './components/SessionRollCallModal.tsx';
 import { DatePickerInput } from './components/DatePickerInput.tsx';
+import { TaOperationsPanel } from './components/TaOperationsPanel.tsx';
 import {
   ClassModal,
   StudentModal,
@@ -49,9 +51,12 @@ import type {
   AssignmentItem,
   BootstrapPayload,
   Division,
+  DutyAttendanceStatus,
   Language,
   Role,
   Student,
+  TaDutyLog,
+  TimelinessStatus,
   TimesheetItem,
 } from './types.ts';
 
@@ -61,6 +66,7 @@ type SectionKey =
   | 'classes'
   | 'tuition'
   | 'alerts'
+  | 'ta_ops'
   | 'payroll'
   | 'assignments';
 
@@ -81,9 +87,9 @@ interface ToastMsg {
 }
 
 const ROLE_VISIBLE_SECTIONS: Record<Role, SectionKey[]> = {
-  manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'payroll', 'assignments'],
-  branch_manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'payroll', 'assignments'],
-  assistant: ['overview', 'students', 'classes', 'alerts', 'payroll', 'assignments'],
+  manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'ta_ops', 'payroll', 'assignments'],
+  branch_manager: ['overview', 'students', 'classes', 'tuition', 'alerts', 'ta_ops', 'payroll', 'assignments'],
+  assistant: ['overview', 'students', 'classes', 'tuition', 'alerts', 'ta_ops', 'payroll', 'assignments'],
   teacher: ['overview', 'classes', 'alerts', 'payroll', 'assignments'],
   ta: ['overview', 'classes', 'alerts', 'payroll', 'assignments'],
 };
@@ -249,7 +255,11 @@ export default function App() {
   const selectedBranch = branchFilter !== 'all' ? branchMap.get(Number(branchFilter)) : undefined;
   const isTxOrBtlBranch = selectedBranch?.code === 'TX' || selectedBranch?.code === 'BTL';
   const isManagerView = viewRole === 'manager' || viewRole === 'branch_manager';
-  const hideFinance = divisionFilter === 'math_science' || (isManagerView && isTxOrBtlBranch);
+  const isAssistantView = viewRole === 'assistant';
+  const hideFinance =
+    divisionFilter === 'math_science' ||
+    (isManagerView && isTxOrBtlBranch) ||
+    (isAssistantView && divisionFilter !== 'all' && divisionFilter !== 'english_1on1');
 
   // Adjust visible section when switching role, branch, or division
   const allowedSections = useMemo(() => {
@@ -327,13 +337,14 @@ export default function App() {
           ? classMap.get(studentMap.get(p.studentId)!.classId!)
           : undefined;
       if (cls?.division === 'math_science') return false;
+      if (isAssistantView && cls?.division !== 'english_1on1') return false;
       if (divisionFilter !== 'all' || branchFilter !== 'all' || yearFilter !== 'all') {
         if (p.classId && !filteredClassIds.has(p.classId)) return false;
         if (!p.classId && !filteredStudentIds.has(p.studentId)) return false;
       }
       return true;
     });
-  }, [data?.tuitionPayments, divisionFilter, branchFilter, yearFilter, filteredClassIds, filteredStudentIds, classMap, studentMap]);
+  }, [data?.tuitionPayments, isAssistantView, divisionFilter, branchFilter, yearFilter, filteredClassIds, filteredStudentIds, classMap, studentMap]);
 
   const filteredAlerts = useMemo(() => {
     return (data?.homeworkAlerts ?? []).filter((a) => {
@@ -366,6 +377,7 @@ export default function App() {
     return (data?.timesheets ?? []).filter((ts) => {
       const cls = ts.classId ? classMap.get(ts.classId) : undefined;
       if (cls?.division === 'math_science') return false;
+      if (isAssistantView && cls?.division !== 'english_1on1') return false;
       if (divisionFilter !== 'all') {
         if (!ts.classId || !filteredClassIds.has(ts.classId)) return false;
       }
@@ -377,7 +389,24 @@ export default function App() {
       }
       return true;
     });
-  }, [data?.timesheets, divisionFilter, branchFilter, filteredClassIds, classMap, staffMap]);
+  }, [data?.timesheets, isAssistantView, divisionFilter, branchFilter, filteredClassIds, classMap, staffMap]);
+
+  const filteredTaDutyLogs = useMemo(() => {
+    return (data?.taDutyLogs ?? []).filter((log) => {
+      const cls = log.classId ? classMap.get(log.classId) : undefined;
+      const taMember = staffMap.get(log.taUserId);
+      if (divisionFilter !== 'all') {
+        if (!cls || cls.division !== divisionFilter) return false;
+      }
+      if (branchFilter !== 'all') {
+        const matchesLogBranch = log.branchId && String(log.branchId) === branchFilter;
+        const matchesClassBranch = cls && String(cls.branchId) === branchFilter;
+        const matchesTaBranch = taMember && String(taMember.branchId) === branchFilter;
+        if (!matchesLogBranch && !matchesClassBranch && !matchesTaBranch) return false;
+      }
+      return true;
+    });
+  }, [data?.taDutyLogs, divisionFilter, branchFilter, classMap, staffMap]);
 
   const visibleTimesheets = useMemo(() => {
     if (!payrollDateFilter) return filteredTimesheets;
@@ -463,6 +492,115 @@ export default function App() {
     },
     [classMap, lang, pushToast, t.toasts.errorPrefix, t.toasts.renewalMsgCopied],
   );
+
+  const handleCreateTaDutyLog = async (payload: {
+    taUserId: number;
+    classId: number | null;
+    branchId: number | null;
+    dutyDate: string;
+    shiftLabel: string;
+    dutyStatus: DutyAttendanceStatus;
+    journalStatus: TimelinessStatus;
+    hwGradingStatus: TimelinessStatus;
+    notes: string;
+  }) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        const newLog: TaDutyLog = {
+          id: Math.max(0, ...(prev.taDutyLogs ?? []).map((l) => l.id)) + 1,
+          taUserId: payload.taUserId,
+          classId: payload.classId,
+          branchId: payload.branchId,
+          dutyDate: payload.dutyDate,
+          shiftLabel: payload.shiftLabel,
+          dutyStatus: payload.dutyStatus,
+          journalStatus: payload.journalStatus,
+          hwGradingStatus: payload.hwGradingStatus,
+          notes: payload.notes || null,
+          recordedBy: prev.currentUser.id,
+        };
+        return { ...prev, taDutyLogs: [newLog, ...(prev.taDutyLogs ?? [])] };
+      });
+      pushToast(t.toasts.taDutySaved);
+      return;
+    }
+
+    const res = await authFetch('/api/ta-duty-logs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to save TA duty log.');
+    }
+    pushToast(t.toasts.taDutySaved);
+    await fetchBootstrap();
+  };
+
+  const handleUpdateTaDutyLog = async (
+    id: number,
+    patch: {
+      dutyStatus?: DutyAttendanceStatus;
+      journalStatus?: TimelinessStatus;
+      hwGradingStatus?: TimelinessStatus;
+    },
+  ) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          taDutyLogs: (prev.taDutyLogs ?? []).map((l) => (l.id === id ? { ...l, ...patch } : l)),
+        };
+      });
+      pushToast(t.toasts.taDutyUpdated);
+      return;
+    }
+
+    try {
+      const res = await authFetch(`/api/ta-duty-logs/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to update TA duty log.');
+      }
+      pushToast(t.toasts.taDutyUpdated);
+      await fetchBootstrap();
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+    }
+  };
+
+  const handleDeleteTaDutyLog = async (id: number) => {
+    if (isGuest) {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          taDutyLogs: (prev.taDutyLogs ?? []).filter((l) => l.id !== id),
+        };
+      });
+      pushToast(t.toasts.taDutyDeleted);
+      return;
+    }
+
+    try {
+      const res = await authFetch(`/api/ta-duty-logs/${id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to delete TA duty log.');
+      }
+      pushToast(t.toasts.taDutyDeleted);
+      await fetchBootstrap();
+    } catch (error) {
+      pushToast(`${t.toasts.errorPrefix}${error instanceof Error ? error.message : 'Error'}`, 'error');
+    }
+  };
 
   // API mutation handlers (with local fake-data handlers when in Guest Mode)
   const handleSaveStudent = async (payload: Record<string, unknown>, id?: number) => {
@@ -1206,12 +1344,15 @@ export default function App() {
     { key: 'classes', label: t.nav.classes, icon: BookOpen },
     { key: 'tuition', label: t.nav.tuition, icon: CreditCard },
     { key: 'alerts', label: t.nav.alerts, icon: AlertTriangle },
+    { key: 'ta_ops', label: t.nav.ta_ops, icon: ClipboardCheck },
     { key: 'payroll', label: t.nav.payroll, icon: Clock },
     { key: 'assignments', label: t.nav.assignments, icon: FileText },
   ];
 
   const canManageAll = viewRole === 'manager' || viewRole === 'branch_manager';
   const canEditStudents = canManageAll || viewRole === 'assistant';
+  const canManageTuition = canManageAll || viewRole === 'assistant';
+  const canEditTaOps = canManageAll || viewRole === 'assistant';
   const canApprovePayroll = canManageAll;
 
   const primaryAction = () => {
@@ -1239,7 +1380,7 @@ export default function App() {
         </button>
       );
     }
-    if (activeSection === 'tuition' && canManageAll) {
+    if (activeSection === 'tuition' && canManageTuition) {
       return (
         <button
           type="button"
@@ -1507,6 +1648,9 @@ export default function App() {
             {viewRole === 'branch_manager' && (
               <span className="text-xs text-slate-500">{t.filters.branchLockedNote}</span>
             )}
+            {isAssistantView && (
+              <span className="text-xs text-slate-500">{t.filters.assistant1on1Note}</span>
+            )}
           </div>
           <div className="md:hidden">{renderThemeSwitcher()}</div>
         </div>
@@ -1599,6 +1743,7 @@ export default function App() {
                 tuitionPayments={filteredPayments}
                 timesheets={filteredTimesheets}
                 hideFinanceChart={hideFinance}
+                financeDivisions={isAssistantView ? ['english_1on1'] : undefined}
                 theme={theme}
                 t={t}
               />
@@ -1722,6 +1867,55 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              {/* Assistant / Manager Quick TA Duty & Timeliness Summary Card */}
+              {canEditTaOps && (
+                <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <ClipboardCheck className="w-4 h-4 text-brand" />
+                      <h3 className="text-sm font-semibold text-slate-900">{t.taOps.overviewCardTitle}</h3>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600 font-mono-num">
+                      <span>
+                        {t.taOps.totalShiftsMonth}:{' '}
+                        <strong className="text-brand">
+                          {filteredTaDutyLogs.filter((l) => l.dutyStatus !== 'absent').length} {t.taOps.shiftsUnit}
+                        </strong>
+                      </span>
+                      <span>
+                        {t.taOps.journalCol}:{' '}
+                        <strong className="text-emerald-700">
+                          {filteredTaDutyLogs.filter((l) => l.journalStatus === 'on_time').length}
+                        </strong>{' '}
+                        {t.taOps.onTime} /{' '}
+                        <strong className="text-red-600">
+                          {filteredTaDutyLogs.filter((l) => l.journalStatus === 'late').length}
+                        </strong>{' '}
+                        {t.taOps.late}
+                      </span>
+                      <span>
+                        {t.taOps.hwGradingCol}:{' '}
+                        <strong className="text-emerald-700">
+                          {filteredTaDutyLogs.filter((l) => l.hwGradingStatus === 'on_time').length}
+                        </strong>{' '}
+                        {t.taOps.onTime} /{' '}
+                        <strong className="text-red-600">
+                          {filteredTaDutyLogs.filter((l) => l.hwGradingStatus === 'late').length}
+                        </strong>{' '}
+                        {t.taOps.late}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('ta_ops')}
+                    className="text-xs font-semibold text-brand hover:underline cursor-pointer whitespace-nowrap self-start sm:self-center"
+                  >
+                    {t.taOps.viewAllLink}
+                  </button>
+                </div>
+              )}
             </>
           )}
 
@@ -2491,6 +2685,22 @@ export default function App() {
             </div>
           )}
 
+          {/* SECTION 6B: TA DUTY ATTENDANCE, JOURNAL & HW GRADING */}
+          {data && activeSection === 'ta_ops' && (
+            <TaOperationsPanel
+              logs={filteredTaDutyLogs}
+              staff={data.staff}
+              classes={data.classes}
+              branches={data.branches}
+              lang={lang}
+              t={t}
+              canEdit={canEditTaOps}
+              onCreateLog={handleCreateTaDutyLog}
+              onUpdateLog={handleUpdateTaDutyLog}
+              onDeleteLog={handleDeleteTaDutyLog}
+            />
+          )}
+
           {/* SECTION 7: ASSIGNMENTS & TEACHING MATERIALS */}
           {data && activeSection === 'assignments' && (
             <AssignmentsView
@@ -2532,8 +2742,16 @@ export default function App() {
       )}
       {data && modal.type === 'tuition' && (
         <TuitionModal
-          students={data.students}
-          classes={data.classes}
+          students={
+            isAssistantView
+              ? data.students.filter((s) => s.classId && classMap.get(s.classId)?.division === 'english_1on1')
+              : data.students
+          }
+          classes={
+            isAssistantView
+              ? data.classes.filter((c) => c.division === 'english_1on1')
+              : data.classes
+          }
           lang={lang}
           t={t}
           onClose={() => setModal({ type: 'none' })}
@@ -2570,8 +2788,16 @@ export default function App() {
       {data && modal.type === 'timesheet' && (
         <TimesheetModal
           staff={data.staff}
-          classes={data.classes}
-          students={data.students}
+          classes={
+            isAssistantView
+              ? data.classes.filter((c) => c.division === 'english_1on1')
+              : data.classes
+          }
+          students={
+            isAssistantView
+              ? data.students.filter((s) => s.classId && classMap.get(s.classId)?.division === 'english_1on1')
+              : data.students
+          }
           lang={lang}
           t={t}
           onClose={() => setModal({ type: 'none' })}

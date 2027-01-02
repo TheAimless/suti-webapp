@@ -14,15 +14,18 @@ import {
   createAttendanceRecordsBulk,
   createClass,
   createStudent,
+  createTaDutyLog,
   createTimesheet,
   createTuitionPayment,
   deleteAssignment,
   deleteStudent,
+  deleteTaDutyLog,
   getAssignmentById,
   getBootstrapData,
   getOrCreateUser,
   importScoresBulk,
   updateStudent,
+  updateTaDutyLog,
   updateTimesheet,
   updateTuitionPaymentStatus,
   upsertSessionAttendance,
@@ -74,6 +77,8 @@ const VALID_DIVISIONS = new Set(['math_science', 'english_online', 'english_offl
 const VALID_STUDENT_STATUS = new Set(['active', 'pending_leave', 'left']);
 const VALID_PAYMENT_STATUS = new Set(['paid', 'pending', 'overdue']);
 const VALID_ATTENDANCE_STATUS = new Set(['present', 'excused', 'unexcused']);
+const VALID_DUTY_STATUS = new Set(['present', 'late', 'absent']);
+const VALID_TIMELINESS_STATUS = new Set(['on_time', 'late', 'pending']);
 
 function parsePositiveInt(val: unknown): number | null {
   const num = Number(val);
@@ -705,6 +710,138 @@ async function startServer() {
     } catch (error) {
       console.error('PATCH /api/timesheets/:id failed:', error);
       res.status(500).json({ error: 'Unable to update timesheet entry.' });
+    }
+  });
+
+  // TA Duty Attendance, Journal Timeliness & HW Grading Timeliness
+  app.post('/api/ta-duty-logs', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const currentUser = await resolveCurrentUser(req);
+      const {
+        taUserId,
+        classId,
+        branchId,
+        dutyDate,
+        shiftLabel,
+        dutyStatus,
+        journalStatus,
+        hwGradingStatus,
+        notes,
+      } = req.body ?? {};
+
+      const validTaId = parsePositiveInt(taUserId);
+      if (!validTaId || !isValidIsoDate(dutyDate)) {
+        res.status(400).json({ error: 'Valid TA staff member and duty date (YYYY-MM-DD) are required.' });
+        return;
+      }
+      const safeDuty = typeof dutyStatus === 'string' && VALID_DUTY_STATUS.has(dutyStatus) ? dutyStatus : 'present';
+      const safeJournal =
+        typeof journalStatus === 'string' && VALID_TIMELINESS_STATUS.has(journalStatus)
+          ? journalStatus
+          : 'on_time';
+      const safeHwGrading =
+        typeof hwGradingStatus === 'string' && VALID_TIMELINESS_STATUS.has(hwGradingStatus)
+          ? hwGradingStatus
+          : 'on_time';
+
+      const scopedBranchId =
+        currentUser.role === 'branch_manager' && currentUser.branchId
+          ? currentUser.branchId
+          : parsePositiveInt(branchId);
+
+      const created = await createTaDutyLog({
+        taUserId: validTaId,
+        classId: parsePositiveInt(classId),
+        branchId: scopedBranchId,
+        dutyDate: dutyDate.trim(),
+        shiftLabel: typeof shiftLabel === 'string' && shiftLabel.trim() ? shiftLabel.trim().slice(0, 60) : 'Ca tối',
+        dutyStatus: safeDuty,
+        journalStatus: safeJournal,
+        hwGradingStatus: safeHwGrading,
+        notes: typeof notes === 'string' ? notes.trim().slice(0, 500) : null,
+        recordedBy: currentUser.id,
+      });
+      res.status(201).json(created);
+    } catch (error) {
+      console.error('POST /api/ta-duty-logs failed:', error);
+      res.status(500).json({ error: 'Unable to save TA duty log.' });
+    }
+  });
+
+  app.patch('/api/ta-duty-logs/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await resolveCurrentUser(req);
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Invalid TA duty log ID.' });
+        return;
+      }
+      const { dutyStatus, journalStatus, hwGradingStatus, shiftLabel, notes } = req.body ?? {};
+      const patch: {
+        dutyStatus?: string;
+        journalStatus?: string;
+        hwGradingStatus?: string;
+        shiftLabel?: string;
+        notes?: string | null;
+      } = {};
+
+      if (dutyStatus !== undefined) {
+        if (typeof dutyStatus !== 'string' || !VALID_DUTY_STATUS.has(dutyStatus)) {
+          res.status(400).json({ error: 'Invalid duty attendance status.' });
+          return;
+        }
+        patch.dutyStatus = dutyStatus;
+      }
+      if (journalStatus !== undefined) {
+        if (typeof journalStatus !== 'string' || !VALID_TIMELINESS_STATUS.has(journalStatus)) {
+          res.status(400).json({ error: 'Invalid journal timeliness status.' });
+          return;
+        }
+        patch.journalStatus = journalStatus;
+      }
+      if (hwGradingStatus !== undefined) {
+        if (typeof hwGradingStatus !== 'string' || !VALID_TIMELINESS_STATUS.has(hwGradingStatus)) {
+          res.status(400).json({ error: 'Invalid homework grading timeliness status.' });
+          return;
+        }
+        patch.hwGradingStatus = hwGradingStatus;
+      }
+      if (typeof shiftLabel === 'string' && shiftLabel.trim()) {
+        patch.shiftLabel = shiftLabel.trim().slice(0, 60);
+      }
+      if (notes !== undefined) {
+        patch.notes = typeof notes === 'string' ? notes.trim().slice(0, 500) : null;
+      }
+
+      const updated = await updateTaDutyLog(id, patch);
+      if (!updated) {
+        res.status(404).json({ error: 'TA duty log not found.' });
+        return;
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error('PATCH /api/ta-duty-logs/:id failed:', error);
+      res.status(500).json({ error: 'Unable to update TA duty log.' });
+    }
+  });
+
+  app.delete('/api/ta-duty-logs/:id', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await resolveCurrentUser(req);
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Invalid TA duty log ID.' });
+        return;
+      }
+      const deleted = await deleteTaDutyLog(id);
+      if (!deleted) {
+        res.status(404).json({ error: 'TA duty log not found.' });
+        return;
+      }
+      res.json({ deletedId: id });
+    } catch (error) {
+      console.error('DELETE /api/ta-duty-logs/:id failed:', error);
+      res.status(500).json({ error: 'Unable to delete TA duty log.' });
     }
   });
 

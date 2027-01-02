@@ -26,6 +26,7 @@ export interface Translations {
     classes: string;
     tuition: string;
     alerts: string;
+    ta_ops: string;
     payroll: string;
     assignments: string;
   };
@@ -35,6 +36,7 @@ export interface Translations {
     allBranches: string;
     searchPlaceholder: string;
     branchLockedNote: string;
+    assistant1on1Note: string;
   };
   kpi: {
     activeStudents: string;
@@ -213,6 +215,46 @@ export interface Translations {
     selectClass: string;
     allClasses: string;
   };
+  taOps: {
+    title: string;
+    subtitle: string;
+    addLog: string;
+    monthFilter: string;
+    allMonths: string;
+    totalShiftsMonth: string;
+    totalShiftsSub: string;
+    journalSummary: string;
+    hwGradingSummary: string;
+    activeTasMonth: string;
+    activeTasSub: string;
+    monthlySummaryTitle: string;
+    monthlySummarySub: string;
+    detailLogTitle: string;
+    taNameCol: string;
+    monthlyTotalCol: string;
+    journalCol: string;
+    hwGradingCol: string;
+    dutyDateCol: string;
+    shiftCol: string;
+    dutyAttendanceCol: string;
+    classCol: string;
+    present: string;
+    lateArrival: string;
+    absent: string;
+    onTime: string;
+    late: string;
+    pending: string;
+    shiftsUnit: string;
+    noLogs: string;
+    formTitle: string;
+    selectTa: string;
+    selectClassOptional: string;
+    shiftPlaceholder: string;
+    notesPlaceholder: string;
+    saveLog: string;
+    overviewCardTitle: string;
+    viewAllLink: string;
+  };
   modals: {
     newStudent: string;
     editStudent: string;
@@ -256,6 +298,9 @@ export interface Translations {
     attendanceImported: string;
     scoresImported: string;
     renewalMsgCopied: string;
+    taDutySaved: string;
+    taDutyUpdated: string;
+    taDutyDeleted: string;
     errorPrefix: string;
   };
   empty: {
@@ -315,6 +360,7 @@ export const translations: Record<Language, Translations> = {
       classes: 'Lớp học',
       tuition: 'Học phí & Tài chính',
       alerts: 'Điểm danh & Cảnh báo',
+      ta_ops: 'Trực TA & Nhật ký',
       payroll: 'Chấm công & Lương',
       assignments: 'Kho bài tập & Phiếu',
     },
@@ -324,6 +370,7 @@ export const translations: Record<Language, Translations> = {
       allBranches: 'Tất cả chi nhánh',
       searchPlaceholder: 'Tìm theo tên, mã HS, SĐT phụ huynh...',
       branchLockedNote: 'Phạm vi cố định theo chi nhánh quản lý',
+      assistant1on1Note: 'Trợ lý: Học phí & Quỹ lương công chỉ áp dụng khối Tiếng Anh 1-1',
     },
     kpi: {
       activeStudents: 'Học sinh đang học',
@@ -502,6 +549,46 @@ export const translations: Record<Language, Translations> = {
       selectClass: 'Gắn với lớp học',
       allClasses: 'Tài liệu dùng chung',
     },
+    taOps: {
+      title: 'Điểm danh Ca trực Trợ giảng, Nhật ký & Chấm BTVN',
+      subtitle: 'Theo dõi điểm danh ca trực trợ giảng, tổng số buổi trực trong tháng và tình trạng up nhật ký / chấm BTVN đúng hạn hay muộn.',
+      addLog: 'Ghi nhận ca trực TA',
+      monthFilter: 'Tháng thống kê',
+      allMonths: 'Tất cả các tháng',
+      totalShiftsMonth: 'Tổng buổi trực TA',
+      totalShiftsSub: 'buổi đã đi trực (Có mặt + Muộn)',
+      journalSummary: 'Up nhật ký lớp',
+      hwGradingSummary: 'Chấm BTVN',
+      activeTasMonth: 'Trợ giảng đi trực',
+      activeTasSub: 'nhân sự TA có ca trực',
+      monthlySummaryTitle: 'Tổng hợp số buổi trực trợ giảng trong tháng',
+      monthlySummarySub: 'Tự động cộng tổng buổi trực, số lần up nhật ký và chấm BTVN đúng hạn / muộn theo từng trợ giảng.',
+      detailLogTitle: 'Chi tiết điểm danh ca trực, Up nhật ký & Chấm BTVN',
+      taNameCol: 'Trợ giảng',
+      monthlyTotalCol: 'Tổng buổi trực tháng',
+      journalCol: 'Up nhật ký',
+      hwGradingCol: 'Chấm BTVN',
+      dutyDateCol: 'Ngày trực',
+      shiftCol: 'Ca trực',
+      dutyAttendanceCol: 'Điểm danh ca trực',
+      classCol: 'Lớp / Chi nhánh',
+      present: 'Có mặt',
+      lateArrival: 'Đến muộn',
+      absent: 'Vắng ca',
+      onTime: 'Đúng thời hạn',
+      late: 'Muộn',
+      pending: 'Chưa nộp',
+      shiftsUnit: 'buổi',
+      noLogs: 'Chưa có bản ghi điểm danh ca trực trợ giảng nào trong tháng này.',
+      formTitle: 'Điểm danh ca trực trợ giảng & Đánh giá hạn nộp',
+      selectTa: 'Chọn trợ giảng',
+      selectClassOptional: 'Lớp học (tùy chọn)',
+      shiftPlaceholder: 'VD: Ca tối (18:00 - 19:30)',
+      notesPlaceholder: 'Ghi chú (lý do up nhật ký muộn, chấm BTVN muộn, nhận xét ca trực...)',
+      saveLog: 'Lưu điểm danh ca trực',
+      overviewCardTitle: 'Tổng hợp Trực TA, Up nhật ký & Chấm BTVN',
+      viewAllLink: 'Mở bảng Trực TA →',
+    },
     modals: {
       newStudent: 'Thêm học sinh mới',
       editStudent: 'Cập nhật hồ sơ học sinh',
@@ -545,6 +632,9 @@ export const translations: Record<Language, Translations> = {
       attendanceImported: 'Đã lưu điểm danh cho toàn bộ lớp.',
       scoresImported: 'Đã cập nhật bảng điểm BTVN & kiểm tra.',
       renewalMsgCopied: 'Đã sao chép tin nhắn báo phụ huynh gia hạn.',
+      taDutySaved: 'Đã ghi nhận điểm danh ca trực trợ giảng.',
+      taDutyUpdated: 'Đã cập nhật trạng thái trực / nhật ký / chấm BTVN.',
+      taDutyDeleted: 'Đã xóa bản ghi ca trực trợ giảng.',
       errorPrefix: 'Lỗi: ',
     },
     empty: {
@@ -602,6 +692,7 @@ export const translations: Record<Language, Translations> = {
       classes: 'Classes',
       tuition: 'Tuition & Finance',
       alerts: 'Attendance & Alerts',
+      ta_ops: 'TA Duty & Logs',
       payroll: 'Timesheets & Payroll',
       assignments: 'Assignments & Files',
     },
@@ -611,6 +702,7 @@ export const translations: Record<Language, Translations> = {
       allBranches: 'All Branches',
       searchPlaceholder: 'Search by name, code, parent phone...',
       branchLockedNote: 'Scoped to assigned branch',
+      assistant1on1Note: 'Assistant scope: Tuition & Payroll limited to 1-on-1 English only',
     },
     kpi: {
       activeStudents: 'Active Students',
@@ -789,6 +881,46 @@ export const translations: Record<Language, Translations> = {
       selectClass: 'Assign to Class',
       allClasses: 'Shared Curriculum Resource',
     },
+    taOps: {
+      title: 'TA Duty Attendance, Journal & Homework Grading Tracker',
+      subtitle: 'Track TA duty shifts, monthly shift totals per TA, and on-time vs. late class journal uploads and homework grading.',
+      addLog: 'Log TA Duty Shift',
+      monthFilter: 'Month',
+      allMonths: 'All Months',
+      totalShiftsMonth: 'Total TA Shifts',
+      totalShiftsSub: 'attended shifts (Present + Late)',
+      journalSummary: 'Class Journal Uploads',
+      hwGradingSummary: 'HW Grading Timeliness',
+      activeTasMonth: 'TAs on Duty',
+      activeTasSub: 'distinct TAs logged',
+      monthlySummaryTitle: 'Monthly TA Duty Shift Totals',
+      monthlySummarySub: 'Automatic monthly shift count plus on-time vs. late journal and homework grading summary per TA.',
+      detailLogTitle: 'Shift Attendance, Journal Upload & HW Grading Log',
+      taNameCol: 'Teaching Assistant',
+      monthlyTotalCol: 'Monthly Shifts',
+      journalCol: 'Journal Upload',
+      hwGradingCol: 'HW Grading',
+      dutyDateCol: 'Date',
+      shiftCol: 'Duty Shift',
+      dutyAttendanceCol: 'Shift Attendance',
+      classCol: 'Class / Branch',
+      present: 'Present',
+      lateArrival: 'Late Arrival',
+      absent: 'Absent',
+      onTime: 'On Time',
+      late: 'Late',
+      pending: 'Pending',
+      shiftsUnit: 'shifts',
+      noLogs: 'No TA duty attendance logs recorded for this period.',
+      formTitle: 'Log TA Duty Attendance & Timeliness',
+      selectTa: 'Select Teaching Assistant',
+      selectClassOptional: 'Class (optional)',
+      shiftPlaceholder: 'e.g. Evening Shift (18:00 - 19:30)',
+      notesPlaceholder: 'Notes (late journal reason, HW grading delay, shift feedback...)',
+      saveLog: 'Save Duty Log',
+      overviewCardTitle: 'TA Duty, Journal & HW Grading Overview',
+      viewAllLink: 'Open TA Duty Tracker →',
+    },
     modals: {
       newStudent: 'Add New Student',
       editStudent: 'Edit Student Profile',
@@ -832,6 +964,9 @@ export const translations: Record<Language, Translations> = {
       attendanceImported: 'Class attendance submitted.',
       scoresImported: 'HW & test scores saved.',
       renewalMsgCopied: 'Parent renewal reminder message copied.',
+      taDutySaved: 'TA duty shift logged.',
+      taDutyUpdated: 'TA duty & timeliness status updated.',
+      taDutyDeleted: 'TA duty log deleted.',
       errorPrefix: 'Error: ',
     },
     empty: {

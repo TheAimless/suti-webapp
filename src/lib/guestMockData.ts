@@ -6,6 +6,7 @@ import type {
   Division,
   HomeworkAlert,
   Student,
+  TaDutyLog,
 } from '../types.ts';
 
 export function recomputeGuestAlerts(
@@ -189,6 +190,87 @@ export function createInitialGuestData(): BootstrapPayload {
     },
   ];
 
+  const taDutyLogs: TaDutyLog[] = [
+    {
+      id: 1,
+      taUserId: 6,
+      classId: 1,
+      branchId: 2,
+      dutyDate: '2026-12-11',
+      shiftLabel: 'Ca tối (18:00 - 19:30)',
+      dutyStatus: 'present',
+      journalStatus: 'on_time',
+      hwGradingStatus: 'on_time',
+      notes: 'Up nhật ký trước 21:30, chấm đầy đủ BTVN Toán 9.',
+      recordedBy: 3,
+    },
+    {
+      id: 2,
+      taUserId: 6,
+      classId: 1,
+      branchId: 2,
+      dutyDate: '2026-12-15',
+      shiftLabel: 'Ca tối (18:00 - 19:30)',
+      dutyStatus: 'present',
+      journalStatus: 'late',
+      hwGradingStatus: 'on_time',
+      notes: 'Up nhật ký muộn 45 phút so với hạn.',
+      recordedBy: 3,
+    },
+    {
+      id: 3,
+      taUserId: 6,
+      classId: 6,
+      branchId: 2,
+      dutyDate: '2026-12-19',
+      shiftLabel: 'Ca chiều (15:00 - 16:30)',
+      dutyStatus: 'present',
+      journalStatus: 'on_time',
+      hwGradingStatus: 'on_time',
+      notes: 'Trực kèm 1-1 Speaking & Writing đúng giờ.',
+      recordedBy: 3,
+    },
+    {
+      id: 4,
+      taUserId: 7,
+      classId: 3,
+      branchId: 1,
+      dutyDate: '2026-12-14',
+      shiftLabel: 'Ca tối (19:30 - 21:00)',
+      dutyStatus: 'present',
+      journalStatus: 'on_time',
+      hwGradingStatus: 'late',
+      notes: 'Trả chấm BTVN IELTS Online trễ 1 ngày.',
+      recordedBy: 3,
+    },
+    {
+      id: 5,
+      taUserId: 7,
+      classId: 5,
+      branchId: 5,
+      dutyDate: '2026-12-16',
+      shiftLabel: 'Ca chiều (17:00 - 18:30)',
+      dutyStatus: 'late',
+      journalStatus: 'late',
+      hwGradingStatus: 'on_time',
+      notes: 'Vào ca trực muộn 10 phút, up nhật ký muộn.',
+      recordedBy: 3,
+    },
+    {
+      id: 6,
+      taUserId: 7,
+      classId: 4,
+      branchId: 2,
+      dutyDate: '2026-12-19',
+      shiftLabel: 'Ca tối (18:00 - 19:30)',
+      dutyStatus: 'present',
+      journalStatus: 'on_time',
+      hwGradingStatus: 'on_time',
+      notes: 'Hoàn thành đúng hạn cả nhật ký và chấm BTVN.',
+      recordedBy: 3,
+    },
+  ];
+
   return {
     currentUser,
     branches,
@@ -200,5 +282,6 @@ export function createInitialGuestData(): BootstrapPayload {
     timesheets,
     assignments,
     homeworkAlerts: recomputeGuestAlerts(students, classes, branches, attendance),
+    taDutyLogs,
   };
 }

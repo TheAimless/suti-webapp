@@ -6,6 +6,7 @@ import {
   branches,
   classes,
   students,
+  taDutyLogs,
   timesheets,
   tuitionPayments,
   users,
@@ -21,6 +22,7 @@ export async function ensureSeedData(): Promise<void> {
   try {
     const existingBranches = await db.select().from(branches);
     if (existingBranches.length > 0) {
+      await ensureTaDutySeedData();
       seededOnce = true;
       return;
     }
@@ -537,12 +539,98 @@ export async function ensureSeedData(): Promise<void> {
           notes: 'Trực điểm danh & gọi điện nhắc BTVN phụ huynh Thanh Xuân',
         },
       ]);
+      await ensureTaDutySeedData();
     }
 
     seededOnce = true;
   } catch (error) {
     console.error('Database seed failed:', error);
     throw new Error(DB_ERROR_MSG, { cause: error });
+  }
+}
+
+async function ensureTaDutySeedData(): Promise<void> {
+  try {
+    const existingLogs = await db.select({ id: taDutyLogs.id }).from(taDutyLogs).limit(1);
+    if (existingLogs.length > 0) return;
+
+    const allStaff = await db.select().from(users);
+    const allClasses = await db.select().from(classes);
+    const tas = allStaff.filter((u) => u.role === 'ta');
+    if (tas.length === 0) return;
+
+    const assistantUser = allStaff.find((u) => u.role === 'assistant') ?? allStaff[0];
+    const ta1 = tas[0];
+    const ta2 = tas[1] ?? tas[0];
+    const c1 = allClasses[0] ?? null;
+    const c2 = allClasses[1] ?? c1;
+    const c3 = allClasses[2] ?? c1;
+    const c4 = allClasses[3] ?? c1;
+
+    await db.insert(taDutyLogs).values([
+      {
+        taUserId: ta1.id,
+        classId: c1?.id ?? null,
+        branchId: c1?.branchId ?? ta1.branchId ?? null,
+        dutyDate: '2026-12-11',
+        shiftLabel: 'Ca tối (18:00 - 19:30)',
+        dutyStatus: 'present',
+        journalStatus: 'on_time',
+        hwGradingStatus: 'on_time',
+        notes: 'Up nhật ký trước 21:30, chấm đầy đủ BTVN.',
+        recordedBy: assistantUser?.id ?? null,
+      },
+      {
+        taUserId: ta1.id,
+        classId: c1?.id ?? null,
+        branchId: c1?.branchId ?? ta1.branchId ?? null,
+        dutyDate: '2026-12-15',
+        shiftLabel: 'Ca tối (18:00 - 19:30)',
+        dutyStatus: 'present',
+        journalStatus: 'late',
+        hwGradingStatus: 'on_time',
+        notes: 'Up nhật ký muộn 45 phút so với hạn.',
+        recordedBy: assistantUser?.id ?? null,
+      },
+      {
+        taUserId: ta2.id,
+        classId: c2?.id ?? null,
+        branchId: c2?.branchId ?? ta2.branchId ?? null,
+        dutyDate: '2026-12-14',
+        shiftLabel: 'Ca tối (19:30 - 21:00)',
+        dutyStatus: 'present',
+        journalStatus: 'on_time',
+        hwGradingStatus: 'late',
+        notes: 'Trả chấm BTVN trễ 1 ngày.',
+        recordedBy: assistantUser?.id ?? null,
+      },
+      {
+        taUserId: ta2.id,
+        classId: c3?.id ?? null,
+        branchId: c3?.branchId ?? ta2.branchId ?? null,
+        dutyDate: '2026-12-16',
+        shiftLabel: 'Ca chiều (17:00 - 18:30)',
+        dutyStatus: 'late',
+        journalStatus: 'late',
+        hwGradingStatus: 'on_time',
+        notes: 'Vào ca trực muộn 10 phút, up nhật ký muộn.',
+        recordedBy: assistantUser?.id ?? null,
+      },
+      {
+        taUserId: ta1.id,
+        classId: c4?.id ?? null,
+        branchId: c4?.branchId ?? ta1.branchId ?? null,
+        dutyDate: '2026-12-19',
+        shiftLabel: 'Ca chiều (15:00 - 16:30)',
+        dutyStatus: 'present',
+        journalStatus: 'on_time',
+        hwGradingStatus: 'on_time',
+        notes: 'Hoàn thành đúng hạn cả nhật ký và chấm BTVN.',
+        recordedBy: assistantUser?.id ?? null,
+      },
+    ]);
+  } catch (error) {
+    console.error('TA duty logs seed skipped:', error);
   }
 }
 
@@ -673,6 +761,7 @@ export async function getBootstrapData(
       allAttendance,
       allTimesheets,
       allAssignments,
+      allTaDutyLogs,
     ] = await Promise.all([
       db.select().from(branches).orderBy(branches.id),
       db.select().from(users).orderBy(users.id),
@@ -682,6 +771,7 @@ export async function getBootstrapData(
       db.select().from(attendanceHomework).orderBy(desc(attendanceHomework.sessionDate), desc(attendanceHomework.id)),
       db.select().from(timesheets).orderBy(desc(timesheets.workDate), desc(timesheets.id)),
       db.select().from(assignments).orderBy(desc(assignments.createdAt)),
+      db.select().from(taDutyLogs).orderBy(desc(taDutyLogs.dutyDate), desc(taDutyLogs.id)),
     ]);
 
     // Enforce strict branch scoping on server for non-HQ branch managers
@@ -719,6 +809,17 @@ export async function getBootstrapData(
       ? allAssignments.filter((a) => !a.classId || allowedClassIds.has(a.classId))
       : allAssignments;
 
+    const filteredTaDutyLogs = scopedBranchId
+      ? allTaDutyLogs.filter((log) => {
+          const taMember = allStaff.find((u) => u.id === log.taUserId);
+          return (
+            log.branchId === scopedBranchId ||
+            (log.classId && allowedClassIds.has(log.classId)) ||
+            taMember?.branchId === scopedBranchId
+          );
+        })
+      : allTaDutyLogs;
+
     const homeworkAlerts = computeHomeworkAlerts(
       filteredStudents,
       filteredClasses,
@@ -740,6 +841,7 @@ export async function getBootstrapData(
       timesheets: filteredTimesheets,
       assignments: filteredAssignments,
       homeworkAlerts,
+      taDutyLogs: filteredTaDutyLogs,
     };
   } catch (error) {
     console.error('Failed to load bootstrap data:', error);
@@ -1484,6 +1586,84 @@ export async function deleteAssignment(id: number) {
     return result[0] ?? null;
   } catch (error) {
     console.error('Failed to delete assignment:', error);
+    throw new Error(DB_ERROR_MSG, { cause: error });
+  }
+}
+
+export async function createTaDutyLog(input: {
+  taUserId: number;
+  classId?: number | null;
+  branchId?: number | null;
+  dutyDate: string;
+  shiftLabel?: string;
+  dutyStatus?: string;
+  journalStatus?: string;
+  hwGradingStatus?: string;
+  notes?: string | null;
+  recordedBy?: number | null;
+}) {
+  try {
+    const result = await db
+      .insert(taDutyLogs)
+      .values({
+        taUserId: input.taUserId,
+        classId: input.classId ?? null,
+        branchId: input.branchId ?? null,
+        dutyDate: input.dutyDate.trim(),
+        shiftLabel: input.shiftLabel?.trim() || 'Ca tối',
+        dutyStatus: input.dutyStatus || 'present',
+        journalStatus: input.journalStatus || 'on_time',
+        hwGradingStatus: input.hwGradingStatus || 'on_time',
+        notes: input.notes?.trim() || null,
+        recordedBy: input.recordedBy ?? null,
+      })
+      .returning();
+    return result[0];
+  } catch (error) {
+    console.error('Failed to create TA duty log:', error);
+    throw new Error(DB_ERROR_MSG, { cause: error });
+  }
+}
+
+export async function updateTaDutyLog(
+  id: number,
+  patch: {
+    dutyStatus?: string;
+    journalStatus?: string;
+    hwGradingStatus?: string;
+    shiftLabel?: string;
+    notes?: string | null;
+  },
+) {
+  try {
+    const updateFields: Record<string, unknown> = {};
+    if (patch.dutyStatus !== undefined) updateFields.dutyStatus = patch.dutyStatus;
+    if (patch.journalStatus !== undefined) updateFields.journalStatus = patch.journalStatus;
+    if (patch.hwGradingStatus !== undefined) updateFields.hwGradingStatus = patch.hwGradingStatus;
+    if (patch.shiftLabel !== undefined) updateFields.shiftLabel = patch.shiftLabel.trim();
+    if (patch.notes !== undefined) updateFields.notes = patch.notes ? patch.notes.trim() : null;
+
+    const result = await db
+      .update(taDutyLogs)
+      .set(updateFields)
+      .where(eq(taDutyLogs.id, id))
+      .returning();
+    return result[0] ?? null;
+  } catch (error) {
+    console.error('Failed to update TA duty log:', error);
+    throw new Error(DB_ERROR_MSG, { cause: error });
+  }
+}
+
+export async function deleteTaDutyLog(id: number) {
+  try {
+    const result = await db
+      .delete(taDutyLogs)
+      .where(eq(taDutyLogs.id, id))
+      .returning();
+    return result[0] ?? null;
+  } catch (error) {
+    console.error('Failed to delete TA duty log:', error);
     throw new Error(DB_ERROR_MSG, { cause: error });
   }
 }
