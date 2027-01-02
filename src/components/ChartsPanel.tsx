@@ -8,12 +8,19 @@ interface ChartsPanelProps {
   students: Student[];
   tuitionPayments: TuitionPayment[];
   timesheets: TimesheetItem[];
+  hideFinanceChart?: boolean;
   theme: AppTheme;
   t: Translations;
 }
 
 const DIVISION_ORDER: Division[] = [
   'math_science',
+  'english_online',
+  'english_offline',
+  'english_1on1',
+];
+
+const FINANCE_DIVISION_ORDER: Division[] = [
   'english_online',
   'english_offline',
   'english_1on1',
@@ -40,6 +47,7 @@ export function ChartsPanel({
   students,
   tuitionPayments,
   timesheets,
+  hideFinanceChart = false,
   theme,
   t,
 }: ChartsPanelProps) {
@@ -50,6 +58,7 @@ export function ChartsPanel({
     const palette = THEME_PALETTES[theme];
     const classMap = new Map(classes.map((c) => [c.id, c]));
     const labels = DIVISION_ORDER.map((d) => t.divisions[d]);
+    const financeLabels = FINANCE_DIVISION_ORDER.map((d) => t.divisions[d]);
 
     const tuitionByDiv = new Map<Division, number>();
     const payrollByDiv = new Map<Division, number>();
@@ -63,13 +72,13 @@ export function ChartsPanel({
     for (const p of tuitionPayments) {
       if (p.status !== 'paid') continue;
       const cls = p.classId ? classMap.get(p.classId) : undefined;
-      if (!cls) continue;
+      if (!cls || cls.division === 'math_science') continue;
       tuitionByDiv.set(cls.division, (tuitionByDiv.get(cls.division) ?? 0) + p.totalAmount);
     }
 
     for (const ts of timesheets) {
       const cls = ts.classId ? classMap.get(ts.classId) : undefined;
-      if (!cls) continue;
+      if (!cls || cls.division === 'math_science') continue;
       const net = ts.basePay + ts.bonus - ts.penalty;
       payrollByDiv.set(cls.division, (payrollByDiv.get(cls.division) ?? 0) + Math.max(0, net));
     }
@@ -82,15 +91,15 @@ export function ChartsPanel({
     }
 
     let barChart: Chart | null = null;
-    if (barCanvasRef.current) {
+    if (!hideFinanceChart && barCanvasRef.current) {
       barChart = new Chart(barCanvasRef.current, {
         type: 'bar',
         data: {
-          labels,
+          labels: financeLabels,
           datasets: [
             {
               label: t.charts.tuitionLabel,
-              data: DIVISION_ORDER.map((d) => Math.round((tuitionByDiv.get(d) ?? 0) / 1000)),
+              data: FINANCE_DIVISION_ORDER.map((d) => Math.round((tuitionByDiv.get(d) ?? 0) / 1000)),
               backgroundColor: palette.barPrimary,
               borderRadius: 4,
               barPercentage: 0.72,
@@ -98,7 +107,7 @@ export function ChartsPanel({
             },
             {
               label: t.charts.payrollLabel,
-              data: DIVISION_ORDER.map((d) => Math.round((payrollByDiv.get(d) ?? 0) / 1000)),
+              data: FINANCE_DIVISION_ORDER.map((d) => Math.round((payrollByDiv.get(d) ?? 0) / 1000)),
               backgroundColor: palette.barSecondary,
               borderRadius: 4,
               barPercentage: 0.72,
@@ -194,7 +203,21 @@ export function ChartsPanel({
       barChart?.destroy();
       doughnutChart?.destroy();
     };
-  }, [classes, students, tuitionPayments, timesheets, theme, t]);
+  }, [classes, students, tuitionPayments, timesheets, hideFinanceChart, theme, t]);
+
+  if (hideFinanceChart) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-6">
+        <div className="mb-4">
+          <h3 className="text-base font-semibold text-slate-900">{t.charts.distributionTitle}</h3>
+          <p className="text-xs text-slate-500 mt-0.5">{t.charts.distributionSubtitle}</p>
+        </div>
+        <div className="h-[260px] w-full max-w-md mx-auto">
+          <canvas ref={doughnutCanvasRef} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

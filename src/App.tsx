@@ -239,13 +239,29 @@ export default function App() {
     }
   }, [fbUser, isGuest, fetchBootstrap]);
 
-  // Adjust visible section when switching role
-  const allowedSections = ROLE_VISIBLE_SECTIONS[viewRole];
+  // Lookup maps
+  const branchMap = useMemo(() => new Map((data?.branches ?? []).map((b) => [b.id, b])), [data?.branches]);
+  const staffMap = useMemo(() => new Map((data?.staff ?? []).map((s) => [s.id, s])), [data?.staff]);
+  const classMap = useMemo(() => new Map((data?.classes ?? []).map((c) => [c.id, c])), [data?.classes]);
+  const studentMap = useMemo(() => new Map((data?.students ?? []).map((s) => [s.id, s])), [data?.students]);
+
+  const selectedBranch = branchFilter !== 'all' ? branchMap.get(Number(branchFilter)) : undefined;
+  const isTxOrBtlBranch = selectedBranch?.code === 'TX' || selectedBranch?.code === 'BTL';
+  const isManagerView = viewRole === 'manager' || viewRole === 'branch_manager';
+  const hideFinance = divisionFilter === 'math_science' || (isManagerView && isTxOrBtlBranch);
+
+  // Adjust visible section when switching role, branch, or division
+  const allowedSections = useMemo(() => {
+    const base = ROLE_VISIBLE_SECTIONS[viewRole];
+    if (!hideFinance) return base;
+    return base.filter((sec) => sec !== 'tuition' && sec !== 'payroll');
+  }, [viewRole, hideFinance]);
+
   useEffect(() => {
     if (!allowedSections.includes(activeSection)) {
       setActiveSection('overview');
     }
-  }, [viewRole, allowedSections, activeSection]);
+  }, [allowedSections, activeSection]);
 
   // Lock branch filter to Thanh Xuan (TX) when previewing as Branch Manager if currently "all"
   useEffect(() => {
@@ -266,12 +282,6 @@ export default function App() {
       setSigningIn(false);
     }
   };
-
-  // Lookup maps
-  const branchMap = useMemo(() => new Map((data?.branches ?? []).map((b) => [b.id, b])), [data?.branches]);
-  const staffMap = useMemo(() => new Map((data?.staff ?? []).map((s) => [s.id, s])), [data?.staff]);
-  const classMap = useMemo(() => new Map((data?.classes ?? []).map((c) => [c.id, c])), [data?.classes]);
-  const studentMap = useMemo(() => new Map((data?.students ?? []).map((s) => [s.id, s])), [data?.students]);
 
   // Hierarchical Filtering (Year -> Division -> Branch)
   const filteredClasses = useMemo(() => {
@@ -310,13 +320,19 @@ export default function App() {
 
   const filteredPayments = useMemo(() => {
     return (data?.tuitionPayments ?? []).filter((p) => {
+      const cls = p.classId
+        ? classMap.get(p.classId)
+        : studentMap.get(p.studentId)?.classId
+          ? classMap.get(studentMap.get(p.studentId)!.classId!)
+          : undefined;
+      if (cls?.division === 'math_science') return false;
       if (divisionFilter !== 'all' || branchFilter !== 'all' || yearFilter !== 'all') {
         if (p.classId && !filteredClassIds.has(p.classId)) return false;
         if (!p.classId && !filteredStudentIds.has(p.studentId)) return false;
       }
       return true;
     });
-  }, [data?.tuitionPayments, divisionFilter, branchFilter, yearFilter, filteredClassIds, filteredStudentIds]);
+  }, [data?.tuitionPayments, divisionFilter, branchFilter, yearFilter, filteredClassIds, filteredStudentIds, classMap, studentMap]);
 
   const filteredAlerts = useMemo(() => {
     return (data?.homeworkAlerts ?? []).filter((a) => {
@@ -347,11 +363,12 @@ export default function App() {
 
   const filteredTimesheets = useMemo(() => {
     return (data?.timesheets ?? []).filter((ts) => {
+      const cls = ts.classId ? classMap.get(ts.classId) : undefined;
+      if (cls?.division === 'math_science') return false;
       if (divisionFilter !== 'all') {
         if (!ts.classId || !filteredClassIds.has(ts.classId)) return false;
       }
       if (branchFilter !== 'all') {
-        const cls = ts.classId ? classMap.get(ts.classId) : undefined;
         const staffMember = staffMap.get(ts.userId);
         const matchesClass = cls && String(cls.branchId) === branchFilter;
         const matchesStaff = staffMember && String(staffMember.branchId) === branchFilter;
@@ -1483,7 +1500,9 @@ export default function App() {
           {/* SECTION 1: OVERVIEW */}
           {data && activeSection === 'overview' && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div
+                className={`grid grid-cols-1 sm:grid-cols-2 ${hideFinance ? 'lg:grid-cols-2' : 'lg:grid-cols-4'} gap-4`}
+              >
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="text-xs font-medium text-slate-500">{t.kpi.activeStudents}</div>
                   <div className="mt-2 text-2xl font-bold font-mono-num text-slate-900">
@@ -1494,25 +1513,29 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs font-medium text-slate-500">{t.kpi.collectedRevenue}</div>
-                  <div className="mt-2 text-2xl font-bold font-mono-num text-brand">
-                    {formatVnd(kpis.collectedRevenue, lang)}
+                {!hideFinance && (
+                  <div className="bg-white border border-slate-200 rounded-xl p-5">
+                    <div className="text-xs font-medium text-slate-500">{t.kpi.collectedRevenue}</div>
+                    <div className="mt-2 text-2xl font-bold font-mono-num text-brand">
+                      {formatVnd(kpis.collectedRevenue, lang)}
+                    </div>
+                    <div className="mt-1.5 text-xs text-brand-secondary font-mono-num">
+                      {formatVnd(kpis.pendingRevenue, lang)} {t.kpi.pendingOverdueSub}
+                    </div>
                   </div>
-                  <div className="mt-1.5 text-xs text-brand-secondary font-mono-num">
-                    {formatVnd(kpis.pendingRevenue, lang)} {t.kpi.pendingOverdueSub}
-                  </div>
-                </div>
+                )}
 
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs font-medium text-slate-500">{t.kpi.monthlyPayroll}</div>
-                  <div className="mt-2 text-2xl font-bold font-mono-num text-slate-900">
-                    {formatVnd(kpis.totalPayroll, lang)}
+                {!hideFinance && (
+                  <div className="bg-white border border-slate-200 rounded-xl p-5">
+                    <div className="text-xs font-medium text-slate-500">{t.kpi.monthlyPayroll}</div>
+                    <div className="mt-2 text-2xl font-bold font-mono-num text-slate-900">
+                      {formatVnd(kpis.totalPayroll, lang)}
+                    </div>
+                    <div className="mt-1.5 text-xs text-brand-secondary font-mono-num">
+                      {kpis.unapprovedShifts} {t.kpi.unapprovedShiftsSub}
+                    </div>
                   </div>
-                  <div className="mt-1.5 text-xs text-brand-secondary font-mono-num">
-                    {kpis.unapprovedShifts} {t.kpi.unapprovedShiftsSub}
-                  </div>
-                </div>
+                )}
 
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="text-xs font-medium text-slate-500">{t.kpi.operationalAlerts}</div>
@@ -1530,6 +1553,7 @@ export default function App() {
                 students={filteredStudents}
                 tuitionPayments={filteredPayments}
                 timesheets={filteredTimesheets}
+                hideFinanceChart={hideFinance}
                 theme={theme}
                 t={t}
               />
@@ -1578,7 +1602,7 @@ export default function App() {
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-slate-900">{t.alerts.lowSessionTitle}</h3>
-                    {canManageAll && (
+                    {canManageAll && !hideFinance && (
                       <button
                         type="button"
                         onClick={() => setActiveSection('tuition')}
